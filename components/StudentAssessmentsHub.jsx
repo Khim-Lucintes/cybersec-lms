@@ -579,7 +579,7 @@ export default function StudentAssessmentsHub({
                 CDI 409 Formative Assessment Grading Scale
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Reference conversion table for quiz scores and faculty-evaluated situational analyses.
+                Reference conversion table for quiz scores and faculty-evaluated Present Case responses.
               </p>
             </div>
           </div>

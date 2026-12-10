@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   Terminal as TerminalIcon,
   Shield,
   CheckCircle2,
-  AlertCircle,
   Copy,
   RotateCcw,
   Maximize2,
@@ -13,29 +12,21 @@ import {
   BookOpen,
   Award,
   Flame,
-  ExternalLink,
   ChevronRight,
   ChevronDown,
   ChevronUp,
   ChevronLeft,
-  Clock,
   Sparkles,
   Folder,
   FileText,
-  Play,
-  RefreshCw,
   Scale,
   Check,
-  Laptop,
   Cpu,
   Layers,
   Search,
   GraduationCap,
   Lightbulb,
   ArrowRight,
-  Minus,
-  Square,
-  X,
   UserCheck,
   FolderTree,
   FolderPlus,
@@ -43,17 +34,16 @@ import {
   Hash,
   Database,
   HardDrive,
-  Target,
   ShieldCheck,
-  Columns,
-  Rows
+  Download,
+  Trash2,
+  Type
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   INITIAL_VFS,
-  resolvePath,
   formatPromptPath,
   executePlaygroundCommand
 } from "@/lib/virtualForensicFs";
@@ -61,14 +51,14 @@ import {
 import {
   DEFAULT_FORENSIC_CASES,
   fetchForensicCases,
-  subscribeToForensicCases
+  subscribeToForensicCases,
+  parseCaseTerminalSpec
 } from "@/lib/forensicCasesService";
-import ChapterOneSimulationsHub from "@/components/ChapterOneSimulationsHub";
 
 // Exported for backward-compatibility with other modules
 export const FORENSIC_CASES = DEFAULT_FORENSIC_CASES;
 
-// Helper to render professional icon for cadet levels
+// Helper to render professional icon for guided levels
 export const getCadetLevelIcon = (levelId, className = "h-3.5 w-3.5") => {
   switch (Number(levelId)) {
     case 1:
@@ -92,17 +82,30 @@ export const getCadetLevelIcon = (levelId, className = "h-3.5 w-3.5") => {
   }
 };
 
-// Helper to render professional icon for evidence files
-export const getEvidenceFileIcon = (fileName, className = "h-3.5 w-3.5") => {
-  if (fileName.endsWith(".txt")) return <FileText className={`${className} text-rose-500`} />;
-  if (fileName.endsWith(".dd")) return <HardDrive className={`${className} text-blue-500`} />;
-  if (fileName.endsWith(".raw")) return <Cpu className={`${className} text-purple-500`} />;
-  if (fileName.endsWith(".pcap")) return <Layers className={`${className} text-emerald-500`} />;
-  if (fileName.endsWith(".sql")) return <Database className={`${className} text-amber-500`} />;
+// Helper to render icon for evidence files
+export const getEvidenceFileIcon = (fileName = "", className = "h-3.5 w-3.5") => {
+  if (fileName.endsWith(".txt") || fileName.endsWith(".md") || fileName.endsWith(".log") || fileName.endsWith(".conf")) {
+    return <FileText className={`${className} text-rose-500`} />;
+  }
+  if (fileName.endsWith(".dd") || fileName.endsWith(".dat")) {
+    return <HardDrive className={`${className} text-blue-500`} />;
+  }
+  if (fileName.endsWith(".raw")) {
+    return <Cpu className={`${className} text-purple-500`} />;
+  }
+  if (fileName.endsWith(".pcap")) {
+    return <Layers className={`${className} text-emerald-500`} />;
+  }
+  if (fileName.endsWith(".sql") || fileName.endsWith(".sqlite")) {
+    return <Database className={`${className} text-amber-500`} />;
+  }
+  if (fileName.endsWith(".sha256")) {
+    return <Hash className={`${className} text-[#002D62]`} />;
+  }
   return <Folder className={`${className} text-slate-500`} />;
 };
 
-// Curated 5 Core Evidence Files for Minimalist Evidence Drawer
+// Curated 5 Core Evidence Files (all verified present in INITIAL_VFS)
 export const CORE_EVIDENCE_FILES = [
   {
     name: "ransom_note.txt",
@@ -146,59 +149,7 @@ export const CORE_EVIDENCE_FILES = [
   }
 ];
 
-// Minimal Quick Tools by Category
-const QUICK_TOOL_CATEGORIES = {
-  memory: {
-    label: "Memory (RAM)",
-    tools: [
-      { label: "pslist", cmd: "volatility -f /evidence/memdump.raw windows.pslist", hint: "Processes & PIDs" },
-      { label: "netscan", cmd: "volatility -f /evidence/memdump.raw windows.netscan", hint: "Active C2 sockets" },
-      { label: "malfind", cmd: "volatility -f /evidence/memdump.raw windows.malfind", hint: "Injected shellcode" },
-      { label: "strings", cmd: "strings /evidence/memdump.raw | grep -i BitLocker", hint: "Carve recovery key" }
-    ]
-  },
-  network: {
-    label: "Network (PCAP)",
-    tools: [
-      { label: "pcap-info", cmd: "pcap-info /evidence/suspect_traffic.pcap", hint: "Capture overview" },
-      { label: "HTTP POST", cmd: "tshark -r /evidence/suspect_traffic.pcap -Y \"http.request.method == POST\"", hint: "Carve passwords" },
-      { label: "nmap", cmd: "nmap -sV 192.168.10.144", hint: "Scan adversary port" }
-    ]
-  },
-  registry: {
-    label: "Registry & USB",
-    tools: [
-      { label: "USBSTOR", cmd: "reg-query HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USBSTOR", hint: "USB hardware serial" },
-      { label: "Prefetch", cmd: "prefetch-dump C:\\Windows\\Prefetch\\WINRAR.EXE-A92B3C11.pf", hint: "Execution run count" },
-      { label: "MFT Timestomp", cmd: "mft-compare dossier_archive.rar", hint: "Spot time divergence" }
-    ]
-  },
-  laws: {
-    label: "Statutory Law",
-    tools: [
-      { label: "RA 10175", cmd: "statute ra10175", hint: "Cybercrime Act Sec. 4 offenses" },
-      { label: "RA 10173", cmd: "statute ra10173", hint: "Data Privacy Act & NPC mandates" },
-      { label: "Warrants", cmd: "warrant-check WSCD", hint: "A.M. No. 17-11-03-SC cyber warrants" },
-      { label: "NPC 72h Check", cmd: "npc-check /evidence/sensitive_pii_dump.sql", hint: "72-hr mandatory breach check" }
-    ]
-  }
-};
-
-// 1-Click Horizontal Quick Pills
-const TOP_QUICK_PILLS = [
-  { label: "ls /evidence", cmd: "ls -la /evidence" },
-  { label: "cat ransom_note", cmd: "cat /evidence/ransom_note.txt" },
-  { label: "sha256sum usb", cmd: "sha256sum /evidence/usb_image.dd" },
-  { label: "volatility pslist", cmd: "volatility -f /evidence/memdump.raw windows.pslist" },
-  { label: "tshark POST", cmd: "tshark -r /evidence/suspect_traffic.pcap -Y \"http.request.method == POST\"" },
-  { label: "reg-query USB", cmd: "reg-query HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USBSTOR" },
-  { label: "statute ra10173", cmd: "statute ra10173" },
-  { label: "statute ra10175", cmd: "statute ra10175" },
-  { label: "neofetch", cmd: "neofetch" },
-  { label: "clear", cmd: "clear" }
-];
-
-// 8 Progressive Levels for Gamified Linux Student Academy
+// 8 Progressive Levels for Guided Linux Terminal Academy
 export const LINUX_STUDENT_LEVELS = [
   {
     id: 1,
@@ -211,15 +162,15 @@ export const LINUX_STUDENT_LEVELS = [
     acceptableCommands: ["whoami", "pwd", "id"],
     primaryCommand: "whoami",
     secondaryCommand: "pwd",
-    concept: "System Identity & Location in Digital Forensics",
+    concept: "System Identity & Location",
     description:
-      "Welcome to the SIFT Forensic Linux terminal! In any criminal cyber investigation, examiners must first verify which user account is active and where in the filesystem they are working before touching evidence.",
+      "Welcome to the FSUU Forensic Linux terminal! In any cybercrime investigation, examiners first verify which user account is active and where in the filesystem they are working before touching evidence.",
     whyCriminology:
-      "Under ISO/IEC 27037 and court admissibility standards, contemporaneous notes must prove the examiner's identity and operational path.",
-    instructions: "Run 'whoami' to verify your investigator identity, or 'pwd' (Print Working Directory) to see your current path.",
+      "Under ISO/IEC 27037 and court admissibility rules, contemporaneous lab notes must document the examiner's active user identity and working directory.",
+    instructions: "Run 'whoami' to verify your investigator identity, or 'pwd' (Print Working Directory) to check your current path.",
     hint: "Try typing: whoami",
     sampleOutputSummary: "investigator / /home/investigator",
-    keyLearning: "Linux is multi-user. 'whoami' prints your active username. 'pwd' prints your absolute directory path."
+    keyLearning: "Linux is multi-user. 'whoami' prints your active username. 'pwd' prints your absolute folder path."
   },
   {
     id: 2,
@@ -230,17 +181,17 @@ export const LINUX_STUDENT_LEVELS = [
     xpReward: 45,
     command: "ls -la",
     acceptableCommands: ["ls", "ls -la", "ls -l", "ls -a", "dir"],
-    primaryCommand: "ls",
-    secondaryCommand: "ls -la",
+    primaryCommand: "ls -la",
+    secondaryCommand: "ls /evidence",
     concept: "Directory Listing & Hidden Files",
     description:
-      "When examining a suspect's environment or an evidence directory, you need to see what files exist. Regular 'ls' shows visible files, but 'ls -la' reveals hidden dotfiles, file permissions, owners, and file sizes.",
+      "When examining a suspect's folder or an evidence drive, you need to see every file inside. Regular 'ls' shows normal files, while 'ls -la' reveals hidden dotfiles, permissions, owners, and sizes.",
     whyCriminology:
-      "Malicious threat actors frequently hide trojans, web shells, and exfiltrated databases by prefixing file names with a dot (e.g., .backdoor.sh).",
-    instructions: "Run 'ls' to see normal files, then run 'ls -la' to reveal hidden files and forensic metadata.",
+      "Attackers frequently hide backdoors, scripts, and stolen files by starting filenames with a dot (e.g., .backdoor.sh).",
+    instructions: "Run 'ls -la' to reveal all files and permissions, then inspect the vault with 'ls /evidence'.",
     hint: "Try typing: ls -la",
     sampleOutputSummary: "Lists permissions (drwxr-xr-x), file size, date, and names.",
-    keyLearning: "-l flag = Long format with details; -a flag = All files including hidden dotfiles."
+    keyLearning: "-l = Long format with file details; -a = All files including hidden dotfiles."
   },
   {
     id: 3,
@@ -252,16 +203,16 @@ export const LINUX_STUDENT_LEVELS = [
     command: "cd /evidence",
     acceptableCommands: ["cd /evidence", "cd /evidence/", "cd evidence"],
     primaryCommand: "cd /evidence",
-    secondaryCommand: "pwd",
+    secondaryCommand: "ls -la",
     concept: "Filesystem Navigation (cd)",
     description:
-      "Seized hard drives, USB images, and memory dumps are stored in the '/evidence' folder. Use the 'cd' (Change Directory) command to move into the evidence directory.",
+      "Seized hard drives, USB images, and memory dumps are mounted inside the '/evidence' folder. Use 'cd' (Change Directory) to move into the vault.",
     whyCriminology:
-      "Forensic operating systems mount seized physical media as read-only directories (e.g., /evidence) to safeguard evidentiary chain of custody.",
-    instructions: "Type 'cd /evidence' to enter the evidence vault. Then type 'ls' to see the seized forensic items.",
+      "Forensic workstations mount seized physical media as read-only directories (like /evidence) to protect evidentiary Chain of Custody.",
+    instructions: "Type 'cd /evidence' to enter the evidence vault. Notice how the terminal prompt updates to show your new folder.",
     hint: "Try typing: cd /evidence",
-    sampleOutputSummary: "Changed path to /evidence. Prompt updates to investigator@fsuu-student:/evidence$",
-    keyLearning: "'cd <path>' changes folder. 'cd ..' goes back up one folder. 'cd ~' returns to your home folder."
+    sampleOutputSummary: "Prompt updates to investigator㉿fsuu-forensics)-[/evidence]",
+    keyLearning: "'cd <path>' changes folder. 'cd ..' moves up one level. 'cd ~' returns to your home directory."
   },
   {
     id: 4,
@@ -270,25 +221,26 @@ export const LINUX_STUDENT_LEVELS = [
     badgeName: "Evidence Reader",
     badgeIcon: "📜",
     xpReward: 50,
-    command: "cat ransom_note.txt",
+    command: "cat /evidence/ransom_note.txt",
     acceptableCommands: [
       "cat ransom_note.txt",
       "cat /evidence/ransom_note.txt",
       "head ransom_note.txt",
       "head /evidence/ransom_note.txt",
-      "tail ransom_note.txt"
+      "tail ransom_note.txt",
+      "tail /evidence/ransom_note.txt"
     ],
-    primaryCommand: "cat ransom_note.txt",
-    secondaryCommand: "head ransom_note.txt",
+    primaryCommand: "cat /evidence/ransom_note.txt",
+    secondaryCommand: "head /evidence/chain_of_custody_receipt.txt",
     concept: "Safe File Inspection (cat, head, tail)",
     description:
-      "A ransomware extortion note was recovered from a victim hospital workstation. Never open evidence files in graphical editors like Word or Notepad, as they can alter 'Last Accessed' MAC timestamps!",
+      "A ransomware extortion note was recovered from a victim hospital workstation. Never open digital evidence in Word or Notepad, which can silently alter file metadata or timestamps.",
     whyCriminology:
-      "Using 'cat' or 'head' outputs file contents straight to the terminal stream (stdout) without writing to the disk, preserving evidence integrity.",
-    instructions: "Run 'cat ransom_note.txt' (or 'cat /evidence/ransom_note.txt') to read the extortion note.",
-    hint: "Try typing: cat ransom_note.txt",
-    sampleOutputSummary: "Outputs the extortion note text demanding 2.5 XMR (Monero).",
-    keyLearning: "'cat' prints the full file. 'head -n 10' shows the top 10 lines. 'tail -n 10' shows the bottom 10 lines."
+      "Running 'cat' or 'head' displays the file's text directly to the terminal screen without writing changes back to the exhibit.",
+    instructions: "Run 'cat /evidence/ransom_note.txt' (or 'cat ransom_note.txt') to safely inspect the extortion demand.",
+    hint: "Try typing: cat /evidence/ransom_note.txt",
+    sampleOutputSummary: "Displays the full extortion note demanding 2.5 XMR (Monero).",
+    keyLearning: "'cat' prints the full file. 'head' shows the first 10 lines. 'tail' shows the last 10 lines."
   },
   {
     id: 5,
@@ -308,15 +260,15 @@ export const LINUX_STUDENT_LEVELS = [
     ],
     primaryCommand: "mkdir notes",
     secondaryCommand: "touch notes/case_log.txt",
-    concept: "Creating Folders & Files (mkdir & touch)",
+    concept: "Folders & Logs (mkdir & touch)",
     description:
-      "Investigators must maintain contemporaneous activity logs during an active lab examination. Use 'mkdir' to create a new folder for your case docket and 'touch' to create an empty log file.",
+      "Investigators must keep contemporaneous activity logs during an examination. Use 'mkdir' to create a case folder and 'touch' to create a fresh log file.",
     whyCriminology:
-      "Under Philippine National Police Anti-Cybercrime Group (PNP-ACG) SOPs, examiners must maintain contemporaneous case notes for each examined exhibit.",
-    instructions: "Run 'mkdir notes' to create a case folder, then run 'touch notes/case_log.txt' to create your evidence log file.",
+      "PNP Anti-Cybercrime Group (PNP-ACG) SOPs require examiners to maintain contemporaneous case notes for every exhibit analyzed.",
+    instructions: "Run 'mkdir notes' to create a case folder, then optionally run 'touch notes/case_log.txt' to initialize your log.",
     hint: "Try typing: mkdir notes",
     sampleOutputSummary: "Created folder 'notes'.",
-    keyLearning: "'mkdir <dir>' creates a new directory. 'touch <file>' creates an empty file or updates its timestamp."
+    keyLearning: "'mkdir <dir>' creates a new folder. 'touch <file>' creates an empty file."
   },
   {
     id: 6,
@@ -325,29 +277,32 @@ export const LINUX_STUDENT_LEVELS = [
     badgeName: "Keyword Detective",
     badgeIcon: "🎯",
     xpReward: 55,
-    command: "grep RANSOM ransom_note.txt",
+    command: 'grep -i "monero" /evidence/ransom_note.txt',
     acceptableCommands: [
+      'grep -i "monero" /evidence/ransom_note.txt',
+      'grep -i "monero" ransom_note.txt',
+      "grep -i monero ransom_note.txt",
+      "grep -i monero /evidence/ransom_note.txt",
+      "grep Monero ransom_note.txt",
+      "grep Monero /evidence/ransom_note.txt",
+      'grep -i "encrypted" /evidence/ransom_note.txt',
+      'grep -i "onion" /evidence/ransom_note.txt',
       "grep RANSOM ransom_note.txt",
       'grep "RANSOM" ransom_note.txt',
       "grep -i ransom ransom_note.txt",
-      "grep Monero ransom_note.txt",
-      'grep -i "monero" ransom_note.txt',
-      "grep -i bitcoin ransom_note.txt",
-      'grep "EVIDENCE" ransom_note.txt',
-      "grep -i key ransom_note.txt",
       'grep "RANSOM" /evidence/ransom_note.txt'
     ],
-    primaryCommand: 'grep "RANSOM" ransom_note.txt',
-    secondaryCommand: 'grep -i "monero" ransom_note.txt',
-    concept: "Pattern Matching & Search (grep)",
+    primaryCommand: 'grep -i "monero" /evidence/ransom_note.txt',
+    secondaryCommand: 'grep -i "onion" /evidence/ransom_note.txt',
+    concept: "Pattern Search (grep)",
     description:
-      "Forensic disk and log dumps can contain millions of text lines. 'grep' (Global Regular Expression Print) searches files instantly for specific terms such as IP addresses, suspect emails, or ransom keywords.",
+      "Seized server logs can span millions of lines. 'grep' (Global Regular Expression Print) instantly extracts only the lines matching a specific keyword, wallet address, or IP.",
     whyCriminology:
-      "Instead of manually reading 10,000 pages of logs, investigators use 'grep' to pinpoint suspect IP addresses, credit card numbers, or cryptocurrency wallets in seconds.",
-    instructions: "Run 'grep \"RANSOM\" ransom_note.txt' to isolate lines discussing the ransomware extortion.",
-    hint: 'Try typing: grep "RANSOM" ransom_note.txt',
-    sampleOutputSummary: "Filters and displays only lines matching 'RANSOM'.",
-    keyLearning: "'grep <keyword> <file>' searches for words. Adding '-i' makes it case-insensitive."
+      "Instead of manually skimming thousands of pages, examiners use 'grep -i' to isolate suspect emails, darknet links, or crypto wallets in seconds.",
+    instructions: 'Run \'grep -i "monero" /evidence/ransom_note.txt\' to pull out the cryptocurrency extortion line.',
+    hint: 'Try typing: grep -i "monero" /evidence/ransom_note.txt',
+    sampleOutputSummary: "Filters and returns the exact line requesting 2.5 XMR (Monero).",
+    keyLearning: "'grep <word> <file>' finds matching lines. Adding '-i' ignores uppercase/lowercase differences."
   },
   {
     id: 7,
@@ -356,26 +311,27 @@ export const LINUX_STUDENT_LEVELS = [
     badgeName: "Chain of Custody Verifier",
     badgeIcon: "🔐",
     xpReward: 60,
-    command: "sha256sum ransom_note.txt",
+    command: "sha256sum /evidence/ransom_note.txt",
     acceptableCommands: [
       "sha256sum ransom_note.txt",
       "sha256sum /evidence/ransom_note.txt",
       "sha256sum usb_image.dd",
       "sha256sum /evidence/usb_image.dd",
       "sha256sum memdump.raw",
+      "sha256sum /evidence/memdump.raw",
       "sha256sum drone_telemetry.log"
     ],
-    primaryCommand: "sha256sum ransom_note.txt",
-    secondaryCommand: "sha256sum usb_image.dd",
+    primaryCommand: "sha256sum /evidence/ransom_note.txt",
+    secondaryCommand: "sha256sum /evidence/usb_image.dd",
     concept: "Cryptographic Integrity (sha256sum)",
     description:
-      "Under Rule 11 of the Philippine Supreme Court Rule on Electronic Evidence (A.M. 01-7-01-SC), digital evidence is admissible in court ONLY if you can mathematically prove it has not been altered or tampered with since seizure.",
+      "Under the Philippine Rules on Electronic Evidence (A.M. No. 01-7-01-SC), digital evidence is admissible only if you can mathematically prove it was not tampered with after seizure.",
     whyCriminology:
-      "A SHA-256 hash generates a unique 64-character hexadecimal fingerprint. If even a single byte of a 4 GB file changes, the entire hash changes completely (Avalanche effect).",
-    instructions: "Run 'sha256sum ransom_note.txt' to calculate the cryptographic hash of the exhibit.",
-    hint: "Try typing: sha256sum ransom_note.txt",
-    sampleOutputSummary: "Outputs: <64-character-sha256-hash> ransom_note.txt [VERIFIED COURT HASH]",
-    keyLearning: "'sha256sum' generates the cryptographic fingerprint. Defense lawyers will cross-examine you on this hash in court!"
+      "A SHA-256 hash produces a unique 64-character digital fingerprint. Changing even 1 single bit completely changes the entire hash.",
+    instructions: "Run 'sha256sum /evidence/ransom_note.txt' to calculate the exhibit's court-admissible SHA-256 fingerprint.",
+    hint: "Try typing: sha256sum /evidence/ransom_note.txt",
+    sampleOutputSummary: "<64-character-hash>  /evidence/ransom_note.txt [VERIFIED COURT HASH]",
+    keyLearning: "'sha256sum' proves integrity. Record the hash at seizure and verify it again before presenting in court."
   },
   {
     id: 8,
@@ -390,13 +346,13 @@ export const LINUX_STUDENT_LEVELS = [
     secondaryCommand: "uname -a",
     concept: "System Profiling & Live Triage",
     description:
-      "Congratulations on reaching the final level! When testifying as an expert witness in a Cybercrime Court, you must declare the exact forensic operating system, kernel version, and hardware architecture used during your examination.",
+      "When testifying as an expert witness in Cybercrime Court, you must document the exact forensic operating system, kernel version, and tools used during your examination.",
     whyCriminology:
-      "Court defense attorneys will ask: 'What operating system and forensic tools were used to extract this data?' You must provide exact kernel specifications in your sworn affidavit.",
-    instructions: "Run 'neofetch' (or 'uname -a') to generate the complete forensic environment profile.",
+      "Opposing counsel can question the reliability of your forensic workstation; recording kernel and OS specs in your affidavit establishes methodology.",
+    instructions: "Run 'neofetch' (or 'uname -a') to generate your forensic workstation environment profile.",
     hint: "Try typing: neofetch",
-    sampleOutputSummary: "Displays SIFT Forensic Workstation specs, Linux 6.8.0-dfir kernel, and memory stats in ASCII art.",
-    keyLearning: "'neofetch' shows full system architecture; 'uname -a' displays kernel details. You are now ready for Case Missions!"
+    sampleOutputSummary: "Displays forensic workstation OS specs, Linux kernel, and memory status.",
+    keyLearning: "'neofetch' summarizes workstation specs; 'uname -a' prints the exact Linux kernel version."
   }
 ];
 
@@ -408,38 +364,46 @@ export const DFIR_AUTOCOMPLETE_COMMANDS = [
   "pwd",
   "ls",
   "ls -la",
+  "ls -la /evidence",
   "ls /evidence",
   "ls /tools",
   "ls /logs",
   "clear",
   "help",
   "neofetch",
+  "uname -a",
   "history",
-  "reset",
+  "mkdir notes",
+  "touch notes/case_log.txt",
   "cat /evidence/ransom_note.txt",
   "cat /evidence/chain_of_custody_receipt.txt",
   "cat /evidence/evidence_hashes.sha256",
   "cat /evidence/drone_telemetry.log",
+  "cat /evidence/sensitive_pii_dump.sql",
   "cat /home/investigator/notes.txt",
   "cat /home/investigator/case_checklist.md",
   "cat /home/investigator/statute_quickref.txt",
+  'grep -i "monero" /evidence/ransom_note.txt',
+  "sha256sum /evidence/ransom_note.txt",
   "sha256sum /evidence/usb_image.dd",
   "sha256sum /evidence/memdump.raw",
   "sha256sum /evidence/suspect_traffic.pcap",
-  "volatility -f memdump.raw windows.pslist",
-  "volatility -f memdump.raw windows.netscan",
-  "volatility -f memdump.raw windows.malfind",
-  "volatility -f memdump.raw windows.pstree",
-  "tshark -r suspect_traffic.pcap -Y http",
-  "tshark -r suspect_traffic.pcap -Y dns",
+  "sha256sum /evidence/sensitive_pii_dump.sql",
+  "volatility -f /evidence/memdump.raw windows.pslist",
+  "volatility -f /evidence/memdump.raw windows.netscan",
+  "volatility -f /evidence/memdump.raw windows.malfind",
+  "volatility -f /evidence/memdump.raw windows.pstree",
+  "pcap-info /evidence/suspect_traffic.pcap",
+  "tshark -r /evidence/suspect_traffic.pcap -Y \"http.request.method == POST\"",
   "reg-query HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USBSTOR",
   "prefetch-dump C:\\Windows\\Prefetch\\WINRAR.EXE-A92B3C11.pf",
   "mft-compare dossier_archive.rar",
-  "parse-sawdust --specimen specimen_batch04.dat",
-  "drone-gps --log /evidence/drone_telemetry.log",
-  "statute-check --search 'RA 10175'",
-  "statute-check --search 'PD 705'",
-  "strings memdump.raw | grep -i BitLocker-Key",
+  "statute ra10175",
+  "statute ra10173",
+  "warrant-check WSCD",
+  "npc-check /evidence/sensitive_pii_dump.sql",
+  "chain-of-custody verify",
+  "strings /evidence/memdump.raw | grep -i BitLocker",
   "strings /evidence/usb_image.dd",
   "cd /evidence",
   "cd /tools",
@@ -451,44 +415,360 @@ export const DFIR_AUTOCOMPLETE_COMMANDS = [
   "stat /evidence/ransom_note.txt"
 ];
 
-// Helper to render authentic Kali Linux prompt and output history lines
-export const renderKaliHistoryLine = (line, idx) => {
-  if (line.type === "prompt") {
-    const p = line.path || "~";
-    const u = line.user || "student";
-    const h = line.host || "fsuu-forensics";
-    if (line.command !== undefined) {
-      return (
-        <div key={idx} className="font-mono text-xs sm:text-sm leading-snug select-text">
-          <div className="text-[#00e5ff] font-bold select-none">
-            <span>┌──(</span>
-            <span className="text-[#1793d1]">{u}㉿{h}</span>
-            <span>)-[</span>
-            <span className="text-white">{p}</span>
-            <span>]</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[#00e5ff] font-bold select-none">└─$</span>
-            <span className="text-white font-medium">{line.command}</span>
-          </div>
-        </div>
-      );
+function createWelcomeHistory(modeLabel, tipLine) {
+  return [
+    {
+      type: "system",
+      text: `FSUU CCJE FORENSIC LINUX WORKSTATION v2.4 — [${modeLabel}]`
+    },
+    {
+      type: "info",
+      text: tipLine
     }
-    if (typeof line.text === "string" && (line.text.includes("┌──") || line.text.includes("──("))) {
-      return (
-        <pre key={idx} className="font-mono text-xs sm:text-sm leading-tight text-[#1793d1] whitespace-pre-wrap select-text font-bold">
-          {line.text}
-        </pre>
-      );
+  ];
+}
+
+function createRealTtyBootHistory(tty = "pts/0") {
+  const now = new Date();
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = `${days[now.getDay()]} ${months[now.getMonth()]} ${String(now.getDate()).padStart(2, " ")} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} ${now.getFullYear()}`;
+  return [
+    {
+      type: "boot",
+      text: "Linux fsuu-forensics 6.8.0-kali1-amd64 #1 SMP PREEMPT_DYNAMIC x86_64"
+    },
+    {
+      type: "boot",
+      text: `Last login: ${stamp} on ${tty}`
     }
+  ];
+}
+
+// Standard Kali Linux & DFIR binary names for real bash/zsh Tab completion in Case Missions (never leaks case hints)
+const CASE_SHELL_BINARIES = [
+  "arp", "autopsy", "awk", "b2sum", "base64", "basename", "binwalk", "blkid", "cal", "capinfos",
+  "cat", "cd", "chain-of-custody", "clear", "cp", "curl", "cut", "date", "df", "dig", "dir",
+  "dirname", "dmesg", "du", "echo", "env", "evtx-dump", "exiftool", "exit", "fdisk", "file",
+  "fls", "foremost", "free", "fsstat", "grep", "head", "help", "hexdump", "history", "host",
+  "hostname", "hostnamectl", "htop", "icat", "id", "ifconfig", "ip", "ipconfig", "iptables",
+  "journalctl", "kali", "last", "less", "ls", "lsb_release", "lsblk", "lscpu", "lspci", "lsusb",
+  "macchanger", "man", "md5sum", "mft-compare", "mft-dump", "mmls", "more", "mount", "mv",
+  "nano", "nc", "neofetch", "netcat", "netstat", "nmap", "npc-check", "nslookup",
+  "parse-eml", "parse-gpx", "parse-sawdust", "pcap-info", "pico", "ping", "prefetch-dump",
+  "ps", "pstree", "pwd", "realpath", "reg-query", "reset", "rm", "route", "scalpel", "seq",
+  "service", "sha1sum", "sha256sum", "sort", "sqlite3", "ss", "stat", "statute", "statute-check",
+  "strings", "su", "submit", "sudo", "systemctl", "tail", "tasks", "tcpdump", "top", "touch",
+  "traceroute", "tracert", "tshark", "type", "ufw", "uname", "uniq", "uptime", "vi", "vim",
+  "vol", "volatility", "w", "warrant-check", "wc", "wget", "whereis", "which", "who", "whoami",
+  "whois", "xxd", "yara"
+];
+
+function longestCommonPrefixStr(list) {
+  if (!list || list.length === 0) return "";
+  let prefix = list[0];
+  for (let i = 1; i < list.length; i++) {
+    while (!list[i].startsWith(prefix) && prefix.length > 0) {
+      prefix = prefix.slice(0, -1);
+    }
+  }
+  return prefix;
+}
+
+function formatCaseHexDump(text = "", maxBytes = 256) {
+  let dump = "";
+  const limit = Math.min(text.length, maxBytes);
+  for (let i = 0; i < limit; i += 16) {
+    const slice = text.slice(i, i + 16);
+    const hexPairs = [];
+    for (let j = 0; j < slice.length; j += 2) {
+      const b1 = slice.charCodeAt(j).toString(16).padStart(2, "0");
+      const b2 = j + 1 < slice.length ? slice.charCodeAt(j + 1).toString(16).padStart(2, "0") : "  ";
+      hexPairs.push(b1 + b2);
+    }
+    const ascii = Array.from(slice).map((c) => (c >= " " && c <= "~" ? c : ".")).join("");
+    dump += `${i.toString(16).padStart(8, "0")}: ${hexPairs.join(" ").padEnd(39, " ")}  ${ascii}\n`;
+  }
+  return dump.trim();
+}
+
+function applyCasePipeStage(stageStr, stdinText) {
+  const tokens = stageStr.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+  if (tokens.length === 0) return { type: "output", text: stdinText };
+  const cleanTokens = tokens.map((t) => t.replace(/^["']|["']$/g, ""));
+  const op = cleanTokens[0].toLowerCase();
+  const args = cleanTokens.slice(1);
+  const lines = stdinText === "" ? [] : stdinText.split("\n");
+
+  const flags = new Set();
+  const positional = [];
+  args.forEach((a) => {
+    if (a.startsWith("-") && a.length > 1 && !/^-\d+$/.test(a)) {
+      for (let i = 1; i < a.length; i++) flags.add(a[i]);
+    } else {
+      positional.push(a);
+    }
+  });
+
+  if (op === "grep") {
+    const pattern = positional.join(" ");
+    const matched = [];
+    lines.forEach((line, idx) => {
+      let hit = !pattern
+        ? true
+        : flags.has("i")
+        ? line.toLowerCase().includes(pattern.toLowerCase())
+        : line.includes(pattern);
+      if (flags.has("v")) hit = !hit;
+      if (hit) matched.push(flags.has("n") ? `${idx + 1}:${line}` : line);
+    });
+    if (flags.has("c")) return { type: "output", text: String(matched.length) };
+    return matched.length > 0 ? { type: "output", text: matched.join("\n") } : null;
+  }
+
+  if (op === "head" || op === "tail") {
+    let count = 10;
+    const nIdx = args.indexOf("-n");
+    if (nIdx !== -1 && args[nIdx + 1]) count = Math.max(0, parseInt(args[nIdx + 1], 10) || 10);
+    else {
+      const dashNum = args.find((a) => /^-\d+$/.test(a));
+      if (dashNum) count = Math.max(0, parseInt(dashNum.slice(1), 10) || 10);
+    }
+    const sliced = op === "head" ? lines.slice(0, count) : lines.slice(Math.max(0, lines.length - count));
+    return { type: "output", text: sliced.join("\n") };
+  }
+
+  if (op === "wc") {
+    const l = lines.length;
+    const w = stdinText.trim() ? stdinText.trim().split(/\s+/).length : 0;
+    const c = stdinText.length;
+    if (flags.has("l") && !flags.has("w") && !flags.has("c")) return { type: "output", text: String(l) };
+    if (flags.has("w") && !flags.has("l") && !flags.has("c")) return { type: "output", text: String(w) };
+    if (flags.has("c") && !flags.has("l") && !flags.has("w")) return { type: "output", text: String(c) };
+    return { type: "output", text: `${String(l).padStart(7)} ${String(w).padStart(7)} ${String(c).padStart(7)}` };
+  }
+
+  if (op === "sort") {
+    let out = [...lines].sort();
+    if (flags.has("r")) out.reverse();
+    if (flags.has("u")) out = Array.from(new Set(out));
+    return { type: "output", text: out.join("\n") };
+  }
+
+  if (op === "uniq") {
+    const out = [];
+    let prev = null;
+    let count = 0;
+    const flush = () => {
+      if (prev !== null) out.push(flags.has("c") ? `${String(count).padStart(7)} ${prev}` : prev);
+    };
+    for (const l of lines) {
+      if (l === prev) count++;
+      else {
+        flush();
+        prev = l;
+        count = 1;
+      }
+    }
+    flush();
+    return { type: "output", text: out.join("\n") };
+  }
+
+  if (op === "strings") {
+    return { type: "output", text: lines.filter((l) => /[ -~]{4,}/.test(l)).join("\n") };
+  }
+
+  if (op === "xxd" || op === "hexdump") {
+    return { type: "output", text: formatCaseHexDump(stdinText, 512) };
+  }
+
+  if (op === "cut") {
+    let delim = "\t";
+    let fieldSpec = "1";
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "-d" && args[i + 1] !== undefined) delim = args[++i];
+      else if (args[i].startsWith("-d") && args[i].length > 2) delim = args[i].slice(2);
+      else if (args[i] === "-f" && args[i + 1] !== undefined) fieldSpec = args[++i];
+      else if (args[i].startsWith("-f") && args[i].length > 2) fieldSpec = args[i].slice(2);
+    }
+    const indices = fieldSpec.split(",").map((n) => parseInt(n, 10) - 1).filter((n) => n >= 0);
+    return {
+      type: "output",
+      text: lines.map((line) => {
+        const parts = line.split(delim);
+        return indices.map((i) => parts[i] ?? "").join(delim);
+      }).join("\n")
+    };
+  }
+
+  if (op === "awk") {
+    let delim = null;
+    let program = "";
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "-F" && args[i + 1] !== undefined) delim = args[++i];
+      else if (args[i].startsWith("-F") && args[i].length > 2) delim = args[i].slice(2);
+      else if (!program) program = args[i];
+    }
+    const fieldMatches = [...program.matchAll(/\$(\d+)/g)].map((m) => parseInt(m[1], 10));
+    if (fieldMatches.length > 0) {
+      return {
+        type: "output",
+        text: lines.map((line) => {
+          const cols = delim ? line.split(delim) : line.trim().split(/\s+/);
+          return fieldMatches.map((i) => (i === 0 ? line : cols[i - 1] ?? "")).join(" ");
+        }).join("\n")
+      };
+    }
+  }
+
+  return { type: "output", text: stdinText };
+}
+
+function renderRawCaseHistoryLine(line, idx, fontClass = "text-xs sm:text-sm") {
+  if (line.type === "boot") {
     return (
-      <div key={idx} className="font-mono text-xs sm:text-sm leading-tight text-[#1793d1] font-bold select-text">
+      <div key={idx} className={`font-mono ${fontClass} text-slate-500 leading-snug select-text`}>
         {line.text}
       </div>
     );
   }
 
-  // Check for Flag discovery in text output
+  if (line.type === "prompt") {
+    const p = line.path || "~";
+    const u = line.user || "investigator";
+    const h = line.host || "fsuu-forensics";
+    const isRootLine = u === "root";
+    const brCls = isRootLine ? "text-rose-500" : "text-[#00e5ff]";
+    const uhCls = isRootLine ? "text-rose-400" : "text-[#56b6ff]";
+    const sym = isRootLine ? "#" : "$";
+    return (
+      <div key={idx} className={`font-mono ${fontClass} leading-snug select-text pt-1.5`}>
+        <div className={`${brCls} font-bold select-none`}>
+          <span>┌──(</span>
+          <span className={uhCls}>{u}㉿{h}</span>
+          <span>)-[</span>
+          <span className="text-white">{p}</span>
+          <span>]</span>
+        </div>
+        <div className="flex items-start gap-2">
+          <span className={`${brCls} font-bold select-none shrink-0`}>└─{sym}</span>
+          <span className="text-[#f1f5f9] break-all whitespace-pre-wrap">
+            {line.command}
+            {line.interrupted && <span className="text-slate-500">^C</span>}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (line.type === "completions") {
+    return (
+      <div
+        key={idx}
+        className={`font-mono ${fontClass} leading-relaxed py-0.5 flex flex-wrap gap-x-5 gap-y-0.5 select-text`}
+      >
+        {(line.items || []).map((item, i) => (
+          <span
+            key={i}
+            className={item.endsWith("/") ? "text-sky-400 font-semibold" : "text-[#d6dde8]"}
+          >
+            {item}
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  if (line.type === "error") {
+    if (!line.text) return null;
+    return (
+      <pre key={idx} className={`font-mono ${fontClass} text-rose-400 whitespace-pre-wrap leading-relaxed select-text`}>
+        {line.text}
+      </pre>
+    );
+  }
+
+  if (line.isLs) {
+    return (
+      <div key={idx} className={`font-mono ${fontClass} text-[#d6dde8] leading-relaxed select-text`}>
+        {(line.text || "").split("\n").map((row, rIdx) => {
+          if (/^[d\-lcbps][rwxstST\-]{9}\s/.test(row)) {
+            const isDir = row.startsWith("d");
+            const isExec = !isDir && /^...x|^......x|^.........x/.test(row);
+            const lastSpace = row.lastIndexOf(" ");
+            if (lastSpace !== -1) {
+              return (
+                <div key={rIdx} className="whitespace-pre">
+                  <span className="text-[#b8c2d1]">{row.slice(0, lastSpace + 1)}</span>
+                  <span className={isDir ? "text-sky-400 font-semibold" : isExec ? "text-emerald-400 font-semibold" : "text-[#e5ebf5]"}>
+                    {row.slice(lastSpace + 1)}
+                  </span>
+                </div>
+              );
+            }
+          }
+          return (
+            <div key={rIdx} className="whitespace-pre-wrap">
+              {row}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  return (
+    <pre key={idx} className={`font-mono ${fontClass} text-[#d6dde8] whitespace-pre-wrap leading-relaxed select-text`}>
+      {line.text}
+    </pre>
+  );
+}
+
+function generateFreshSessionCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "DFIR-";
+  for (let i = 0; i < 4; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+  code += "-";
+  for (let i = 0; i < 4; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+  return code;
+}
+
+// Helper to render authentic Linux prompt and output history lines
+export const renderKaliHistoryLine = (line, idx, fontClass = "text-xs sm:text-sm") => {
+  if (line.type === "prompt") {
+    const p = line.path || "~";
+    const u = line.user || "investigator";
+    const h = line.host || "fsuu-forensics";
+    if (line.command !== undefined) {
+      const isRootLine = u === "root";
+      const brCls = isRootLine ? "text-rose-500" : "text-[#00e5ff]";
+      const uhCls = isRootLine ? "text-rose-400" : "text-[#56b6ff]";
+      const sym = isRootLine ? "#" : "$";
+      return (
+        <div key={idx} className={`font-mono ${fontClass} leading-snug select-text pt-1`}>
+          <div className={`${brCls} font-bold select-none`}>
+            <span>┌──(</span>
+            <span className={uhCls}>{u}㉿{h}</span>
+            <span>)-[</span>
+            <span className="text-white">{p}</span>
+            <span>]</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`${brCls} font-bold select-none`}>└─{sym}</span>
+            <span className="text-white font-medium break-all">{line.command}</span>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div key={idx} className={`font-mono ${fontClass} leading-tight text-[#56b6ff] font-bold select-text`}>
+        {line.text}
+      </div>
+    );
+  }
+
+  // Flag discovery highlight box
   if (typeof line.text === "string" && line.text.includes("FLAG{")) {
     return (
       <div
@@ -496,13 +776,13 @@ export const renderKaliHistoryLine = (line, idx) => {
         className="my-2 p-3 rounded-xl bg-amber-950/40 border border-amber-500/50 shadow-md ring-1 ring-amber-400/30"
       >
         <div className="text-amber-400 text-xs uppercase tracking-widest font-bold flex items-center gap-1.5 mb-1">
-          <Award className="w-4 h-4 text-amber-400 animate-bounce" />
+          <Award className="w-4 h-4 text-amber-400" />
           <span>Forensic Evidence Flag Discovered</span>
           <span className="ml-auto px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono border border-amber-500/30">
-            SOLVED
+            VERIFIED
           </span>
         </div>
-        <pre className="text-amber-200 font-mono text-xs sm:text-sm font-bold whitespace-pre-wrap select-all tracking-wide">
+        <pre className={`text-amber-200 font-mono ${fontClass} font-bold whitespace-pre-wrap select-all tracking-wide`}>
           {line.text}
         </pre>
       </div>
@@ -511,14 +791,17 @@ export const renderKaliHistoryLine = (line, idx) => {
 
   if (line.type === "system") {
     return (
-      <pre key={idx} className="text-cyan-300 whitespace-pre-wrap font-mono text-xs sm:text-sm leading-relaxed select-text font-medium">
+      <pre key={idx} className={`text-[#DFCA95] whitespace-pre-wrap font-mono ${fontClass} leading-relaxed select-text font-bold tracking-wide`}>
         {line.text}
       </pre>
     );
   }
   if (line.type === "error") {
     return (
-      <div key={idx} className="my-1.5 px-3 py-1.5 rounded-lg bg-rose-950/30 border border-rose-800/50 text-rose-300 font-mono text-xs sm:text-sm select-text whitespace-pre-wrap flex items-start gap-2 shadow-xs">
+      <div
+        key={idx}
+        className={`my-1.5 px-3 py-1.5 rounded-lg bg-rose-950/35 border border-rose-800/50 text-rose-300 font-mono ${fontClass} select-text whitespace-pre-wrap flex items-start gap-2`}
+      >
         <span className="text-rose-400 font-bold shrink-0">✖</span>
         <span className="flex-1">{line.text}</span>
       </div>
@@ -526,7 +809,10 @@ export const renderKaliHistoryLine = (line, idx) => {
   }
   if (line.type === "success") {
     return (
-      <div key={idx} className="my-1.5 px-3 py-1.5 rounded-lg bg-emerald-950/30 border border-emerald-800/50 text-emerald-300 font-mono text-xs sm:text-sm select-text whitespace-pre-wrap font-medium flex items-start gap-2 shadow-xs">
+      <div
+        key={idx}
+        className={`my-1.5 px-3 py-1.5 rounded-lg bg-emerald-950/35 border border-emerald-800/50 text-emerald-300 font-mono ${fontClass} select-text whitespace-pre-wrap font-medium flex items-start gap-2`}
+      >
         <span className="text-emerald-400 font-bold shrink-0">✔</span>
         <span className="flex-1">{line.text}</span>
       </div>
@@ -534,14 +820,17 @@ export const renderKaliHistoryLine = (line, idx) => {
   }
   if (line.type === "info") {
     return (
-      <div key={idx} className="my-1.5 px-3 py-1.5 rounded-lg bg-cyan-950/30 border border-cyan-800/50 text-cyan-300 font-mono text-xs sm:text-sm select-text whitespace-pre-wrap flex items-start gap-2 shadow-xs">
+      <div
+        key={idx}
+        className={`my-1.5 px-3 py-1.5 rounded-lg bg-cyan-950/35 border border-cyan-800/45 text-cyan-200 font-mono ${fontClass} select-text whitespace-pre-wrap flex items-start gap-2`}
+      >
         <span className="text-cyan-400 font-bold shrink-0">ℹ</span>
         <span className="flex-1">{line.text}</span>
       </div>
     );
   }
   return (
-    <pre key={idx} className="text-slate-200 whitespace-pre-wrap font-mono text-xs sm:text-sm leading-relaxed select-text">
+    <pre key={idx} className={`text-slate-200 whitespace-pre-wrap font-mono ${fontClass} leading-relaxed select-text`}>
       {line.text}
     </pre>
   );
@@ -555,30 +844,34 @@ export function explainCommand(rawCmd = "") {
   if (c.startsWith("cd")) return "Moves into another folder (Change Directory) to inspect evidence files.";
   if (c.startsWith("mkdir")) return "Creates a new folder for your investigation case notes and evidence docket.";
   if (c.startsWith("touch")) return "Creates an empty evidence note file or updates its modification timestamp.";
-  if (c.includes("neofetch") || c.startsWith("uname")) return "Displays operating system kernel version and workstation hardware specs for court affidavits.";
+  if (c.includes("neofetch") || c.startsWith("uname")) return "Displays operating system kernel version and workstation specs for court affidavits.";
   if (c.startsWith("clear")) return "Clears the screen to keep your investigation workspace neat and readable.";
   if (c.startsWith("history")) return "Shows all commands previously executed in this investigation session.";
-  if (c.includes("pslist")) return "Lists every program that was running in the computer's memory — like a snapshot of Task Manager.";
-  if (c.includes("netscan")) return "Shows the computer's network connections — who it was secretly talking to over the internet.";
-  if (c.includes("malfind")) return "Scans memory for hidden malicious code injected by hackers.";
-  if (c.includes("reg-query") || c.includes("usbstor")) return "Reads the Windows Registry — the computer's settings diary that records every USB device ever plugged in.";
-  if (c.includes("prefetch")) return "Checks Windows Prefetch records, which prove a program was opened and how many times.";
-  if (c.includes("mft") || c.includes("timestomp")) return "Compares file timestamps to catch a suspect who faked a file's date (timestomping).";
-  if (c.startsWith("sha256sum") || c.includes("md5sum")) return "Creates a digital fingerprint (hash) of the evidence to prove it was not altered — required in court.";
-  if (c.includes("pcap-info")) return "Gives a quick summary of captured network traffic — how many packets and when.";
-  if (c.includes("tshark") || c.includes("wireshark")) return "Reads intercepted network traffic, like opening letters that were sent over the internet.";
-  if (c.includes("exiftool") || c.includes("exif")) return "Reads hidden photo details (metadata) such as camera model, date and GPS location.";
-  if (c.includes("sqlite3")) return "Searches a phone database, for example the SMS text messages stored on a seized phone.";
-  if (c.includes("parse-eml") || c.includes(".eml")) return "Opens an email file and reveals its hidden headers — where the email really came from.";
-  if (c.includes("statute-check")) return "Looks up which Philippine law and section applies to the evidence you found.";
-  if (c.includes("drone") || c.includes("telemetry")) return "Reads a drone's flight log to find exactly where it flew (GPS coordinates).";
-  if (c.includes("sawdust")) return "Reads the lab report identifying the wood species in the seized sample.";
-  if (c.startsWith("strings") || c.includes("grep")) return "Searches the evidence for readable text that matches a keyword.";
-  if (c.startsWith("cat") || c.startsWith("head") || c.startsWith("tail")) return "Safely reads a file's content on screen without changing its file date or timestamps.";
-  if (c.startsWith("ls") || c.startsWith("dir")) return "Lists all the evidence files in this case folder.";
-  if (c.startsWith("tasks")) return "Shows your list of case objectives.";
-  if (c.startsWith("help") || c.startsWith("man")) return "Shows every command and tool available in this case.";
-  return "Runs a forensic tool on the evidence and shows what it finds.";
+  if (c.includes("pslist")) return "Lists every program running in computer memory (RAM) — like a forensic snapshot of Task Manager.";
+  if (c.includes("netscan")) return "Shows active network connections — revealing remote IPs or C2 servers the computer contacted.";
+  if (c.includes("malfind")) return "Scans memory for hidden malicious code injected into legitimate programs.";
+  if (c.includes("reg-query") || c.includes("usbstor")) return "Reads the Windows Registry record of every USB flash drive ever connected to the computer.";
+  if (c.includes("prefetch")) return "Checks Windows Prefetch records proving when a program ran and how many times.";
+  if (c.includes("mft") || c.includes("timestomp")) return "Compares NTFS timestamps to catch a suspect who backdated a file (timestomping).";
+  if (c.startsWith("sha256sum") || c.includes("md5sum")) return "Computes a cryptographic digital fingerprint (hash) to prove the evidence was never altered.";
+  if (c.includes("pcap-info")) return "Summarizes captured network traffic — packet count, protocols, and endpoints.";
+  if (c.includes("tshark") || c.includes("wireshark")) return "Inspects intercepted network packets, including unencrypted HTTP requests and credentials.";
+  if (c.includes("nmap")) return "Scans a target IP address to identify open ports and running network services.";
+  if (c.includes("exiftool") || c.includes("exif")) return "Extracts hidden image metadata such as camera model, timestamps, and GPS coordinates.";
+  if (c.includes("sqlite3")) return "Queries a SQLite database (such as seized mobile SMS or contacts records).";
+  if (c.includes("parse-eml") || c.includes(".eml")) return "Parses an email file to inspect sender routing headers and spoofed domains.";
+  if (c.includes("npc-check")) return "Checks whether an exfiltrated PII database triggers the mandatory 72-hour NPC breach notice under RA 10173.";
+  if (c.includes("warrant-check")) return "Displays Philippine Supreme Court Cybercrime Warrant rules (A.M. No. 17-11-03-SC).";
+  if (c.includes("statute")) return "Looks up the applicable Philippine law and criminal offense provisions.";
+  if (c.includes("drone") || c.includes("telemetry")) return "Reads a drone's flight log to plot GPS waypoints and hover locations.";
+  if (c.includes("sawdust")) return "Reads the lab specimen report identifying timber species in contraband cases.";
+  if (c.startsWith("strings") || c.includes("grep")) return "Searches files or memory dumps for readable text matching a specific keyword.";
+  if (c.startsWith("cat") || c.startsWith("head") || c.startsWith("tail")) return "Safely displays file contents on screen without modifying original file timestamps.";
+  if (c.startsWith("file ")) return "Inspects file magic bytes to verify the true format regardless of file extension.";
+  if (c.startsWith("ls") || c.startsWith("dir")) return "Lists files and metadata inside the directory.";
+  if (c.startsWith("tasks")) return "Displays the active investigation objectives for this case.";
+  if (c.startsWith("help") || c.startsWith("man")) return "Shows available forensic commands and usage tips.";
+  return "Runs a forensic command against the virtual exhibit and prints the output.";
 }
 
 // Pull a FLAG{...} answer code out of any terminal text
@@ -590,10 +883,238 @@ export function extractFlag(text = "") {
 
 const normalizeAnswer = (s = "") => s.replace(/\s+/g, "").toUpperCase();
 
-// Authentic Kali Linux DFIR Terminal Window (Clean, Professional, Reverted)
+const FONT_SIZE_STEPS = [
+  { id: "sm", label: "S", cls: "text-[11px] sm:text-xs" },
+  { id: "md", label: "M", cls: "text-xs sm:text-[13px]" },
+  { id: "lg", label: "L", cls: "text-sm sm:text-[15px]" }
+];
+
+// Authentic Inline GNU nano 7.2 Editor (supports Ctrl+O Save, Ctrl+K Cut Line, Ctrl+X Exit, and Read-Only Evidence Mode)
+function InlineNanoEditor({ session, fontClass, onSave, onExit }) {
+  const [content, setContent] = useState(session.content || "");
+  const [savedContent, setSavedContent] = useState(session.content || "");
+  const [statusMessage, setStatusMessage] = useState(
+    session.readOnly
+      ? "[ Read-only mount — Evidence integrity protected ]"
+      : session.isNew
+      ? "[ New File ]"
+      : `[ Read ${(session.content || "").split("\n").length} lines ]`
+  );
+  const [confirmExit, setConfirmExit] = useState(false);
+  const textareaRef = useRef(null);
+
+  const isModified = !session.readOnly && content !== savedContent;
+
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, []);
+
+  const handleWriteOut = () => {
+    if (session.readOnly) {
+      setStatusMessage("[ Error writing: Read-only file system (/evidence) ]");
+      return;
+    }
+    const lineCount = content.split("\n").length;
+    if (onSave) onSave(session.filePath, content);
+    setSavedContent(content);
+    setStatusMessage(`[ Wrote ${lineCount} line${lineCount === 1 ? "" : "s"} ]`);
+    setConfirmExit(false);
+    textareaRef.current?.focus();
+  };
+
+  const handleRequestExit = () => {
+    if (isModified) {
+      setConfirmExit(true);
+      setStatusMessage("Save modified buffer? (Y)es / (N)o / (^C) Cancel");
+    } else if (onExit) {
+      onExit();
+    }
+  };
+
+  const handleCutLine = () => {
+    if (session.readOnly) {
+      setStatusMessage("[ Read-only buffer ]");
+      return;
+    }
+    const el = textareaRef.current;
+    if (!el) return;
+    const pos = el.selectionStart;
+    const lineStart = content.lastIndexOf("\n", pos - 1) + 1;
+    let lineEnd = content.indexOf("\n", pos);
+    if (lineEnd === -1) lineEnd = content.length;
+    else lineEnd += 1;
+    setContent(content.slice(0, lineStart) + content.slice(lineEnd));
+    setStatusMessage("[ Cut line ]");
+  };
+
+  const handleKeyDown = (e) => {
+    if (confirmExit) {
+      e.preventDefault();
+      const k = e.key.toLowerCase();
+      if (k === "y") {
+        if (onSave) onSave(session.filePath, content);
+        if (onExit) onExit();
+      } else if (k === "n") {
+        if (onExit) onExit();
+      } else if (k === "escape" || ((e.ctrlKey || e.metaKey) && k === "c")) {
+        setConfirmExit(false);
+        setStatusMessage("[ Cancelled ]");
+      }
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "o" || e.key.toLowerCase() === "s")) {
+      e.preventDefault();
+      handleWriteOut();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "x") {
+      e.preventDefault();
+      handleRequestExit();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      handleCutLine();
+      return;
+    }
+    if (!session.readOnly && e.key === "Tab") {
+      e.preventDefault();
+      const el = textareaRef.current;
+      if (!el) return;
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      setContent(content.slice(0, start) + "  " + content.slice(end));
+      requestAnimationFrame(() => {
+        el.selectionStart = el.selectionEnd = start + 2;
+      });
+    }
+  };
+
+  return (
+    <div className={`flex-1 min-h-0 flex flex-col bg-[#0a0d12] font-mono ${fontClass} select-none`}>
+      <div className="bg-[#dce3ee] text-[#0a0d12] px-3 py-0.5 flex items-center justify-between text-xs font-bold shrink-0">
+        <span>GNU nano 7.2</span>
+        <span className="truncate mx-3">{session.filePath}</span>
+        <span className="w-20 text-right">
+          {session.readOnly ? "Read-only" : isModified ? "Modified" : ""}
+        </span>
+      </div>
+
+      <textarea
+        ref={textareaRef}
+        value={content}
+        readOnly={Boolean(session.readOnly)}
+        onChange={(e) => {
+          if (session.readOnly) return;
+          setContent(e.target.value);
+          if (confirmExit) setConfirmExit(false);
+        }}
+        onKeyDown={handleKeyDown}
+        spellCheck="false"
+        autoCapitalize="off"
+        autoComplete="off"
+        autoCorrect="off"
+        className={`flex-1 min-h-0 w-full bg-[#0a0d12] text-[#e5ebf5] p-3 font-mono ${fontClass} leading-relaxed resize-none focus:outline-none caret-[#00e5ff] select-text`}
+      />
+
+      <div className="px-3 py-1 flex items-center justify-center bg-[#0a0d12] shrink-0">
+        {statusMessage && (
+          <span
+            className={`px-2 py-0.5 text-[11px] font-bold ${
+              confirmExit
+                ? "bg-amber-300 text-[#0a0d12]"
+                : session.readOnly
+                ? "bg-sky-200 text-[#0a0d12]"
+                : "bg-[#dce3ee] text-[#0a0d12]"
+            }`}
+          >
+            {statusMessage}
+          </span>
+        )}
+      </div>
+
+      <div className="bg-[#0e131b] border-t border-slate-800/90 px-3 py-1.5 text-[11px] shrink-0">
+        {confirmExit ? (
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => {
+                if (onSave) onSave(session.filePath, content);
+                if (onExit) onExit();
+              }}
+              className="flex items-center gap-1.5 cursor-pointer hover:text-white text-slate-300"
+            >
+              <span className="bg-[#dce3ee] text-[#0a0d12] font-bold px-1">Y</span>
+              <span>Yes</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onExit && onExit()}
+              className="flex items-center gap-1.5 cursor-pointer hover:text-white text-slate-300"
+            >
+              <span className="bg-[#dce3ee] text-[#0a0d12] font-bold px-1">N</span>
+              <span>No</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmExit(false);
+                setStatusMessage("[ Cancelled ]");
+                textareaRef.current?.focus();
+              }}
+              className="flex items-center gap-1.5 cursor-pointer hover:text-white text-slate-300"
+            >
+              <span className="bg-[#dce3ee] text-[#0a0d12] font-bold px-1">^C</span>
+              <span>Cancel</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-slate-300">
+            <button
+              type="button"
+              onClick={handleWriteOut}
+              className="flex items-center gap-1.5 text-left hover:text-white cursor-pointer"
+            >
+              <span className="bg-[#dce3ee] text-[#0a0d12] font-bold px-1">^O</span>
+              <span>Write Out</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRequestExit}
+              className="flex items-center gap-1.5 text-left hover:text-white cursor-pointer"
+            >
+              <span className="bg-[#dce3ee] text-[#0a0d12] font-bold px-1">^X</span>
+              <span>Exit</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCutLine}
+              className="flex items-center gap-1.5 text-left hover:text-white cursor-pointer"
+            >
+              <span className="bg-[#dce3ee] text-[#0a0d12] font-bold px-1">^K</span>
+              <span>Cut Line</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleWriteOut}
+              className="flex items-center gap-1.5 text-left hover:text-white cursor-pointer"
+            >
+              <span className="bg-[#dce3ee] text-[#0a0d12] font-bold px-1">^S</span>
+              <span>Save</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Clean, Professional Forensic Linux Terminal Window (supports guided mode, unassisted rawMode, root prompt & GNU nano)
 export function KaliTerminalWindow({
-  title = "student@fsuu-forensics: ~ (SIFT Forensic Lab)",
+  title = "investigator@fsuu-forensics: ~",
   path = "~",
+  user = "investigator",
   history = [],
   inputValue = "",
   onInputChange,
@@ -601,26 +1122,50 @@ export function KaliTerminalWindow({
   onSubmit,
   viewportRef,
   inputRef,
-  minHeight = "540px",
-  height = "600px",
+  minHeight = "560px",
+  height = "620px",
   onClear,
   onReset,
   onCopyLogs,
-  onRunCommand,
   isFullScreen,
   setIsFullScreen,
-  sessionCode = "DFIR-RJRQ-HYB2"
+  sessionCode = "DFIR-RJRQ-HYB2",
+  extraSuggestions = [],
+  lastCommand = "",
+  rawMode = false,
+  onTabComplete,
+  onInterrupt,
+  onClearLine,
+  nanoSession = null,
+  onNanoSave,
+  onNanoExit
 }) {
   const [copied, setCopied] = useState(false);
+  const [fontIdx, setFontIdx] = useState(1); // 0=S, 1=M, 2=L
 
-  // Autocomplete matching
+  const fontClass = FONT_SIZE_STEPS[fontIdx]?.cls || "text-xs sm:text-[13px]";
+
+  // Merge context-specific commands (active level hints) ahead of global dictionary (disabled in rawMode)
+  const mergedDictionary = useMemo(() => {
+    if (rawMode) return [];
+    const unique = [];
+    const seen = new Set();
+    [...(extraSuggestions || []), ...DFIR_AUTOCOMPLETE_COMMANDS].forEach((cmd) => {
+      const clean = String(cmd || "").trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        unique.push(clean);
+      }
+    });
+    return unique;
+  }, [extraSuggestions, rawMode]);
+
+  // Guided ghost autocomplete matching (completely disabled in rawMode)
   const trimmed = inputValue.trim().toLowerCase();
   let suggestionSuffix = "";
   let matchedCommand = "";
-  if (trimmed.length > 0) {
-    const match = DFIR_AUTOCOMPLETE_COMMANDS.find((cmd) =>
-      cmd.toLowerCase().startsWith(trimmed)
-    );
+  if (!rawMode && trimmed.length > 0) {
+    const match = mergedDictionary.find((cmd) => cmd.toLowerCase().startsWith(trimmed));
     if (match && match.toLowerCase() !== trimmed) {
       suggestionSuffix = match.slice(inputValue.length);
       matchedCommand = match;
@@ -628,35 +1173,47 @@ export function KaliTerminalWindow({
   }
 
   const handleKeyDownInternal = (e) => {
-    // Clear screen on Ctrl+L / Cmd+L
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
+    if (rawMode && e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "c") {
+      const sel = window.getSelection()?.toString();
+      if (sel) return; // Allow native copy when text is highlighted
       e.preventDefault();
-      onClear && onClear();
+      if (onInterrupt) onInterrupt();
       return;
     }
 
-    // Autocomplete on Tab
+    if (rawMode && e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "u") {
+      e.preventDefault();
+      if (onClearLine) onClearLine();
+      else if (onInputChange) onInputChange("");
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      if (onClear) onClear();
+      return;
+    }
+
     if (e.key === "Tab") {
       e.preventDefault();
-      if (matchedCommand) {
-        onInputChange && onInputChange(matchedCommand);
+      if (rawMode) {
+        if (onTabComplete) onTabComplete();
+      } else if (matchedCommand && onInputChange) {
+        onInputChange(matchedCommand);
       }
       return;
     }
 
-    // Autocomplete on ArrowRight if cursor at end
-    if (e.key === "ArrowRight" && matchedCommand) {
+    if (!rawMode && e.key === "ArrowRight" && matchedCommand) {
       const el = inputRef?.current;
       if (el && el.selectionStart === inputValue.length && el.selectionEnd === inputValue.length) {
         e.preventDefault();
-        onInputChange && onInputChange(matchedCommand);
+        if (onInputChange) onInputChange(matchedCommand);
         return;
       }
     }
 
-    if (onKeyDown) {
-      onKeyDown(e);
-    }
+    if (onKeyDown) onKeyDown(e);
   };
 
   const handleCopyLogsClick = () => {
@@ -667,191 +1224,276 @@ export function KaliTerminalWindow({
     }
   };
 
+  const handleExportTranscript = () => {
+    const header = rawMode
+      ? ""
+      : [
+          "============================================================",
+          "FSUU CCJE — URIOS CYBERLEARN FORENSIC TERMINAL TRANSCRIPT",
+          `Session ID: ${sessionCode}`,
+          `Exported:   ${new Date().toLocaleString()}`,
+          `Directory:  ${path}`,
+          "============================================================",
+          ""
+        ].join("\n");
+
+    const body = history
+      .map((line) => {
+        if (line.type === "prompt") {
+          return `investigator@fsuu-forensics:${line.path || path}$ ${line.command ?? line.text ?? ""}${line.interrupted ? "^C" : ""}`;
+        }
+        if (line.type === "completions") return (line.items || []).join("  ");
+        return line.text || "";
+      })
+      .join("\n");
+
+    const blob = new Blob([header + body + "\n"], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `fsuu-forensic-log-${(sessionCode || "session").toLowerCase()}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const lastExplained = !rawMode && lastCommand ? explainCommand(lastCommand) : "";
+
   return (
     <div
       style={
         isFullScreen
           ? { height: "100%", minHeight: "360px" }
-          : { minHeight: minHeight || "600px", height: height || "620px" }
+          : { minHeight: minHeight || "560px", height: height || "620px" }
       }
-      className="rounded-xl overflow-hidden border border-slate-800 bg-[#090d14] shadow-xl flex flex-col font-mono ring-1 ring-slate-800/80 transition-all h-full"
+      className={`rounded-2xl overflow-hidden border border-slate-800 ${rawMode ? "bg-[#0a0d12]" : "bg-[#090e17]"} shadow-xl flex flex-col font-mono ring-1 ring-slate-800/80 transition-all h-full`}
     >
-      {/* 1. Authentic Kali Terminal Window Header Bar */}
-      <div className="h-8 bg-[#0e141f] border-b border-slate-800/80 px-3 flex items-center justify-between select-none shrink-0">
-        {/* Left: Window Dots, Kali Icon & Title */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 mr-1">
-            <button
-              type="button"
-              onClick={onClear}
-              title="Close / Clear (✕)"
-              className="h-2.5 w-2.5 rounded-full bg-red-500 hover:brightness-110 inline-block border border-red-600/30 transition-transform active:scale-90 cursor-pointer"
-            />
-            <button
-              type="button"
-              onClick={onReset}
-              title="Minimize / Reset (_)"
-              className="h-2.5 w-2.5 rounded-full bg-amber-500 hover:brightness-110 inline-block border border-amber-600/30 transition-transform active:scale-90 cursor-pointer"
-            />
-            <button
-              type="button"
-              onClick={() => setIsFullScreen && setIsFullScreen(!isFullScreen)}
-              title="Maximize (□)"
-              className="h-2.5 w-2.5 rounded-full bg-emerald-500 hover:brightness-110 inline-block border border-emerald-600/30 transition-transform active:scale-90 cursor-pointer"
-            />
-          </div>
-          <TerminalIcon className="w-3.5 h-3.5 text-[#00e5ff]" />
-          <span className="text-xs font-mono text-slate-300 font-semibold">{title}</span>
+      {/* 1. Clean Single-Row Terminal Header Bar */}
+      <div className={`h-10 ${rawMode ? "bg-[#12161f]" : "bg-[#0f1624]"} border-b border-slate-800 px-3.5 flex items-center justify-between gap-2 select-none shrink-0`}>
+        {/* Left: Status Indicator & Active Path */}
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)] shrink-0" />
+          <TerminalIcon className="w-3.5 h-3.5 text-[#00e5ff] shrink-0" />
+          <span className="text-xs font-mono text-slate-200 font-semibold truncate">{title}</span>
         </div>
 
-        {/* Right: Window Controls (_ □ ✕) & Actions */}
-        <div className="flex items-center gap-2">
+        {/* Right: Single-Purpose Controls */}
+        <div className="flex items-center gap-1 shrink-0">
+          {/* Font Size Switcher */}
+          <div
+            className="hidden sm:flex items-center bg-slate-900/90 border border-slate-800 rounded-lg p-0.5 mr-1"
+            title="Adjust terminal text size"
+          >
+            <Type className="w-3 h-3 text-slate-500 mx-1" />
+            {FONT_SIZE_STEPS.map((f, idx) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFontIdx(idx)}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer ${fontIdx === idx
+                    ? rawMode
+                      ? "bg-slate-700 text-white"
+                      : "bg-[#002D62] text-[#DFCA95]"
+                    : "text-slate-400 hover:text-white"
+                  }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={handleCopyLogsClick}
-            title={copied ? "Copied!" : "Copy Output"}
-            className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors text-xs flex items-center gap-1 cursor-pointer"
+            title={copied ? "Copied transcript!" : "Copy terminal output"}
+            className="h-7 px-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors text-[11px] flex items-center gap-1 cursor-pointer"
           >
             {copied ? (
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden md:inline text-emerald-400">Copied</span>
+              </>
             ) : (
-              <Copy className="w-3.5 h-3.5" />
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Copy</span>
+              </>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={handleExportTranscript}
+            title="Download terminal log (.txt)"
+            className="h-7 px-2 rounded-lg text-slate-300 hover:text-[#DFCA95] hover:bg-slate-800 transition-colors text-[11px] flex items-center gap-1 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Export</span>
+          </button>
+
           <button
             type="button"
             onClick={onClear}
             title="Clear Screen (Ctrl+L)"
-            className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            className="h-7 px-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors text-[11px] flex items-center gap-1 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Clear</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onReset}
+            title="Reset Session"
+            className="h-7 px-2 rounded-lg text-slate-300 hover:text-amber-300 hover:bg-slate-800 transition-colors text-[11px] flex items-center gap-1 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Reset</span>
           </button>
+
           <button
             type="button"
             onClick={() => setIsFullScreen && setIsFullScreen(!isFullScreen)}
-            title={isFullScreen ? "Exit Fullscreen" : "Fullscreen"}
-            className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            title={isFullScreen ? "Exit Fullscreen (Esc)" : "Expand Fullscreen"}
+            className="h-7 w-7 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
           >
             {isFullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
-
-          {/* Classic Linux Window Controls */}
-          <div className="flex items-center gap-1 pl-2 ml-1 border-l border-slate-800">
-            <button
-              type="button"
-              onClick={onReset}
-              title="Reset Session"
-              className="w-5 h-5 rounded text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <Minus className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFullScreen && setIsFullScreen(!isFullScreen)}
-              title={isFullScreen ? "Restore Window" : "Maximize"}
-              className="w-5 h-5 rounded text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <Square className="w-2.5 h-2.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onClear}
-              title="Clear Terminal"
-              className="w-5 h-5 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
         </div>
       </div>
 
-      {/* 2. Pure Terminal Viewport (Clean, No menu bar, No background watermark) */}
-      <div
-        className="relative flex-1 min-h-0 flex flex-col bg-[#080c14] overflow-hidden"
-        onClick={() => inputRef.current?.focus()}
-      >
-
+      {/* 2. Terminal Viewport OR Inline GNU nano 7.2 Editor */}
+      {nanoSession ? (
+        <InlineNanoEditor
+          session={nanoSession}
+          fontClass={fontClass}
+          onSave={onNanoSave}
+          onExit={() => {
+            if (onNanoExit) onNanoExit();
+            requestAnimationFrame(() => inputRef?.current?.focus());
+          }}
+        />
+      ) : (
         <div
-          ref={viewportRef}
-          className="relative z-10 flex-1 p-4 sm:p-5 space-y-2 overflow-y-auto text-xs sm:text-sm leading-relaxed selection:bg-[#1793d1]/40 selection:text-white font-mono"
+          className={`relative flex-1 min-h-0 flex flex-col ${rawMode ? "bg-[#0a0d12] cursor-text" : "bg-[#080d16]"} overflow-hidden`}
+          onClick={() => {
+            if (!window.getSelection()?.toString()) {
+              inputRef?.current?.focus();
+            }
+          }}
         >
-          {history.map(renderKaliHistoryLine)}
-
-          {/* Active Authentic Kali Linux Prompt Line */}
-          <form
-            onSubmit={onSubmit}
-            className="pt-1 font-mono text-xs sm:text-sm select-text"
-            onClick={(e) => {
-              e.stopPropagation();
-              inputRef.current?.focus();
-            }}
+          <div
+            ref={viewportRef}
+            className={`relative z-10 flex-1 p-4 sm:p-5 ${rawMode ? "space-y-0.5" : "space-y-2"} overflow-y-auto ${fontClass} leading-relaxed selection:bg-[#1793d1]/40 selection:text-white font-mono`}
           >
-            {/* Kali Line 1: User, Host, Path */}
-            <div className="text-[#00e5ff] font-bold select-none leading-tight flex items-center gap-0.5">
-              <span>┌──(</span>
-              <span className="text-[#1793d1]">student㉿fsuu-forensics</span>
-              <span>)-[</span>
-              <span className="text-white">{path}</span>
-              <span>]</span>
-            </div>
+            {history.map((line, idx) =>
+              rawMode
+                ? renderRawCaseHistoryLine(line, idx, fontClass)
+                : renderKaliHistoryLine(line, idx, fontClass)
+            )}
 
-            {/* Kali Line 2: Caret & Input Line */}
-            <div className="flex items-center gap-2 mt-0.5 relative text-xs sm:text-sm">
-              <span className="text-[#00e5ff] font-bold select-none text-sm shrink-0">
-                └─$
-              </span>
-              <div className="relative flex-1 flex items-center min-w-0">
-                {suggestionSuffix && (
-                  <div className="absolute inset-0 flex items-center pointer-events-none font-mono text-xs sm:text-sm select-none overflow-hidden pr-2">
-                    <span className="opacity-0 whitespace-pre">{inputValue}</span>
-                    <span className="text-slate-500 italic whitespace-pre">{suggestionSuffix}</span>
-                    <span className="ml-2 text-[9px] font-mono tracking-wider text-[#00e5ff] uppercase px-1 py-0.2 rounded border border-[#1793d1]/30 bg-[#1793d1]/10 shrink-0">
-                      Tab
-                    </span>
+            {/* Active Prompt Line */}
+            {(() => {
+              const isRootUser = user === "root";
+              const brCls = isRootUser ? "text-rose-500" : "text-[#00e5ff]";
+              const uhCls = isRootUser ? "text-rose-400" : "text-[#56b6ff]";
+              const sym = isRootUser ? "#" : "$";
+              return (
+                <form
+                  onSubmit={onSubmit}
+                  className={`${rawMode ? "pt-1.5" : "pt-1"} font-mono ${fontClass} select-text`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    inputRef?.current?.focus();
+                  }}
+                >
+                  <div className={`${brCls} font-bold select-none leading-tight flex items-center gap-0.5`}>
+                    <span>┌──(</span>
+                    <span className={uhCls}>{user}㉿fsuu-forensics</span>
+                    <span>)-[</span>
+                    <span className="text-white">{path}</span>
+                    <span>]</span>
                   </div>
-                )}
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={inputValue}
-                  onChange={(e) => onInputChange && onInputChange(e.target.value)}
-                  onKeyDown={handleKeyDownInternal}
-                  className="w-full bg-transparent text-white font-mono focus:outline-none text-xs sm:text-sm caret-[#00e5ff] relative z-10"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck="false"
-                  autoFocus
-                />
-              </div>
-            </div>
-          </form>
-        </div>
-      </div>
 
-      {/* 4. Bottom Keyboard Shortcut & Session Status Bar */}
-      <div className="h-7 bg-[#06090f] border-t border-slate-800/80 px-3 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none shrink-0">
-        <div className="flex items-center gap-3 overflow-x-auto py-0.5 scrollbar-none">
-          <div className="flex items-center gap-1">
-            <kbd className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[9px] text-[#00e5ff]">Tab</kbd>
-            <span className="text-[10px] text-slate-400">Complete</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <kbd className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[9px] text-[#00e5ff]">Ctrl+L</kbd>
-            <span className="text-[10px] text-slate-400">Clear</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <kbd className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[9px] text-[#00e5ff]">↑ ↓</kbd>
-            <span className="text-[10px] text-slate-400">History</span>
+                  <div className="flex items-center gap-2 mt-0.5 relative">
+                    <span className={`${brCls} font-bold select-none shrink-0`}>└─{sym}</span>
+                    <div className="relative flex-1 flex items-center min-w-0">
+                      {!rawMode && suggestionSuffix && (
+                        <div className={`absolute inset-0 flex items-center pointer-events-none font-mono ${fontClass} select-none overflow-hidden pr-2`}>
+                          <span className="opacity-0 whitespace-pre">{inputValue}</span>
+                          <span className="text-slate-500 italic whitespace-pre">{suggestionSuffix}</span>
+                          <span className="ml-2 text-[9px] font-mono tracking-wider text-[#00e5ff] uppercase px-1 py-0.2 rounded border border-[#1793d1]/40 bg-[#1793d1]/15 shrink-0">
+                            Tab
+                          </span>
+                        </div>
+                      )}
+                      <input
+                        ref={inputRef}
+                        type="text"
+                        value={inputValue}
+                        onChange={(e) => onInputChange && onInputChange(e.target.value)}
+                        onKeyDown={handleKeyDownInternal}
+                        placeholder={rawMode ? "" : history.length <= 2 ? "Type a command (e.g. help, whoami, ls -la)..." : ""}
+                        className={`w-full bg-transparent text-white placeholder:text-slate-600 font-mono focus:outline-none ${fontClass} ${isRootUser ? "caret-rose-400" : "caret-[#00e5ff]"} relative z-10`}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck="false"
+                        autoFocus
+                      />
+                    </div>
+                  </div>
+                </form>
+              );
+            })()}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 pl-2 shrink-0 text-[10px]">
-          <span className="text-slate-500">Session:</span>
-          <span className="font-semibold text-slate-300">
-            {sessionCode || "DFIR-RJRQ-HYB2"}
+      )}
+
+      {/* 3. Plain-English Command Explainer Strip (Terminal Guide only; omitted in rawMode) */}
+      {!rawMode && lastExplained && (
+        <div className="px-3.5 py-1.5 bg-[#0c1424] border-t border-slate-800/90 flex items-center gap-2 text-[11px] font-sans text-slate-300 shrink-0">
+          <Lightbulb className="h-3.5 w-3.5 text-[#DFCA95] shrink-0" />
+          <span className="truncate">
+            <strong className="text-[#DFCA95] font-mono mr-1.5">{lastCommand}</strong>
+            <span className="text-slate-300">{lastExplained}</span>
           </span>
         </div>
-      </div>
+      )}
+
+      {/* 4. Bottom Bar: Authentic Minimal TTY Line (rawMode) vs Guided Shortcut Bar */}
+      {rawMode ? (
+        <div className="h-6 bg-[#0d1118] border-t border-slate-800/80 px-3.5 flex items-center justify-between text-[10.5px] font-mono text-slate-500 select-none shrink-0">
+          <div className="flex items-center gap-2 truncate">
+            <span className={user === "root" ? "text-rose-400 font-semibold" : "text-slate-400"}>pts/0</span>
+            <span>·</span>
+            <span>{nanoSession ? "nano" : "zsh"}</span>
+            <span>·</span>
+            <span className="truncate">{path}</span>
+          </div>
+          <div className="shrink-0 text-slate-500">{user}@fsuu-forensics</div>
+        </div>
+      ) : (
+        <div className="h-7 bg-[#06090f] border-t border-slate-800/80 px-3.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none shrink-0">
+          <div className="flex items-center gap-3 overflow-x-auto py-0.5 scrollbar-none">
+            <div className="flex items-center gap-1">
+              <kbd className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[9px] text-[#00e5ff]">Tab</kbd>
+              <span className="text-[10px] text-slate-400">Complete</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <kbd className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[9px] text-[#00e5ff]">Ctrl+L</kbd>
+              <span className="text-[10px] text-slate-400">Clear</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <kbd className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[9px] text-[#00e5ff]">↑ ↓</kbd>
+              <span className="text-[10px] text-slate-400">History</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 pl-2 shrink-0 text-[10px]">
+            <span className="text-slate-500">Session:</span>
+            <span className="font-semibold text-slate-300">{sessionCode || "DFIR-RJRQ-HYB2"}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -859,22 +1501,34 @@ export function KaliTerminalWindow({
 export default function ForensicTerminalSandbox({
   onAwardXP,
   onAwardBadge,
-  defaultTab = "simulations",
-  userId = "guest-student",
-  studentName = "Criminology Student"
+  defaultTab = "cadet"
 }) {
-  const [sandboxMode, setSandboxMode] = useState(defaultTab);
-  // Terminal and Content Position: "right" (Split: Content Left, CLI Right) | "left" (Split: CLI Left, Content Right) | "stacked" (Vertical)
-  const [cliPosition, setCliPosition] = useState("right");
+  const normalizedDefaultTab = defaultTab === "playground" ? "missions" : defaultTab || "cadet";
+  const [sandboxMode, setSandboxMode] = useState(normalizedDefaultTab);
+  const [lastDefaultTab, setLastDefaultTab] = useState(normalizedDefaultTab);
+  if (normalizedDefaultTab !== lastDefaultTab) {
+    setLastDefaultTab(normalizedDefaultTab);
+    setSandboxMode(normalizedDefaultTab);
+  }
 
-  useEffect(() => {
+  // Layout Position: "right" | "left" | "stacked"
+  const [cliPosition, setCliPosition] = useState(() => {
     if (typeof window !== "undefined") {
-      const savedPos = localStorage.getItem("cdi409_terminal_cli_position");
-      if (savedPos && ["right", "left", "stacked"].includes(savedPos)) {
-        setCliPosition(savedPos);
-      }
+      const saved = localStorage.getItem("cdi409_terminal_cli_position");
+      if (saved && ["right", "left", "stacked"].includes(saved)) return saved;
     }
-  }, []);
+    return "right";
+  });
+
+  const [copiedCmdTag, setCopiedCmdTag] = useState(null);
+
+  const handleCopyGuideCmd = (tag, cmdText) => {
+    if (!cmdText) return;
+    navigator.clipboard?.writeText(cmdText);
+    setCopiedCmdTag(tag);
+    setTimeout(() => setCopiedCmdTag((prev) => (prev === tag ? null : prev)), 1800);
+    cadetInputRef.current?.focus();
+  };
 
   const handleSetCliPosition = (pos) => {
     setCliPosition(pos);
@@ -883,16 +1537,33 @@ export default function ForensicTerminalSandbox({
     }
   };
 
-  // Linux Cadet (Gamified Tutorial) State
+  // Terminal Guide (8-Level Academy) State
   const [cadetLevelIndex, setCadetLevelIndex] = useState(0);
-  const [completedCadetLevels, setCompletedCadetLevels] = useState({});
-  const [cadetHistory, setCadetHistory] = useState([]);
+  const [completedCadetLevels, setCompletedCadetLevels] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("cdi409_cadet_completed_levels");
+        if (raw) return JSON.parse(raw);
+      } catch {
+        // ignore
+      }
+    }
+    return {};
+  });
+  const [cadetHistory, setCadetHistory] = useState(() =>
+    createWelcomeHistory(
+      "TERMINAL GUIDE",
+      "Ready for Level 1. Type 'whoami' below and press Enter (or press Tab to autocomplete)."
+    )
+  );
   const [cadetInput, setCadetInput] = useState("");
   const [cadetEnteredCommands, setCadetEnteredCommands] = useState([]);
   const [cadetHistoryPointer, setCadetHistoryPointer] = useState(-1);
-  const [cadetLevelFeedback, setCadetLevelFeedback] = useState(null);
   const [cadetShowHint, setCadetShowHint] = useState(false);
   const [cadetPath, setCadetPath] = useState("/home/investigator");
+  const [cadetUser, setCadetUser] = useState("investigator");
+  const [cadetNanoSession, setCadetNanoSession] = useState(null);
+  const [cadetLastCmd, setCadetLastCmd] = useState("");
   const cadetViewportRef = useRef(null);
   const cadetInputRef = useRef(null);
 
@@ -901,36 +1572,74 @@ export default function ForensicTerminalSandbox({
   const [selectedCase, setSelectedCase] = useState(null);
   const [showMissionsList, setShowMissionsList] = useState(true);
   const [commandInput, setCommandInput] = useState("");
-  const [terminalHistory, setTerminalHistory] = useState([]);
+  const [terminalHistory, setTerminalHistory] = useState(() => createRealTtyBootHistory("pts/0"));
   const [historyPointer, setHistoryPointer] = useState(-1);
   const [enteredCommands, setEnteredCommands] = useState([]);
+  const [caseUser, setCaseUser] = useState("investigator");
+  const [caseNanoSession, setCaseNanoSession] = useState(null);
+  const [caseNotesFiles, setCaseNotesFiles] = useState({});
   const [userFlagInput, setUserFlagInput] = useState("");
   const [flagFeedback, setFlagFeedback] = useState(null);
-  const [completedCases, setCompletedCases] = useState({});
-  // Per-case investigation steps completed: { [caseId]: { [stepIndex]: true } }
-  const [caseSteps, setCaseSteps] = useState({});
+  const lastCaseTabRef = useRef({ caseId: null, value: null });
+  const [completedCases, setCompletedCases] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("cdi409_completed_cases");
+        if (raw) return JSON.parse(raw);
+      } catch {
+        // ignore
+      }
+    }
+    return {};
+  });
+  const [caseSteps, setCaseSteps] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("cdi409_case_steps");
+        if (raw) return JSON.parse(raw);
+      } catch {
+        // ignore
+      }
+    }
+    return {};
+  });
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [sessionCode, setSessionCode] = useState("DFIR-RJRQ-HYB2");
 
-  // Restore saved mission progress
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const savedSolved = localStorage.getItem("cdi409_completed_cases");
-      if (savedSolved) setCompletedCases(JSON.parse(savedSolved));
-      const savedSteps = localStorage.getItem("cdi409_case_steps");
-      if (savedSteps) setCaseSteps(JSON.parse(savedSteps));
-    } catch (e) {}
+  // Shared Virtual Filesystem State (used by Terminal Guide & Terminal Sandbox)
+  const [vfs, setVfs] = useState(INITIAL_VFS);
+
+  const terminalViewportRef = useRef(null);
+  const inputRef = useRef(null);
+
+  const selectCaseDocket = useCallback((nextCase) => {
+    setSelectedCase(nextCase);
+    setUserFlagInput("");
+    setFlagFeedback(null);
+    setCommandInput("");
+    setEnteredCommands([]);
+    setHistoryPointer(-1);
+    setCaseUser("investigator");
+    setCaseNanoSession(null);
+    lastCaseTabRef.current = { caseId: null, value: null };
+    if (nextCase) {
+      setSessionCode(generateFreshSessionCode());
+      setTerminalHistory(createRealTtyBootHistory("pts/0"));
+    } else {
+      setTerminalHistory(createRealTtyBootHistory("pts/0"));
+    }
   }, []);
 
-  const markStepDone = (caseId, stepIndex) => {
+  const markStepDone = useCallback((caseId, stepIndex) => {
     setCaseSteps((prev) => {
       if (prev[caseId]?.[stepIndex]) return prev;
       const next = { ...prev, [caseId]: { ...(prev[caseId] || {}), [stepIndex]: true } };
-      if (typeof window !== "undefined") localStorage.setItem("cdi409_case_steps", JSON.stringify(next));
+      if (typeof window !== "undefined") {
+        localStorage.setItem("cdi409_case_steps", JSON.stringify(next));
+      }
       return next;
     });
-  };
+  }, []);
 
   // Load dynamic cases authored by instructors / admin
   useEffect(() => {
@@ -961,70 +1670,14 @@ export default function ForensicTerminalSandbox({
     };
   }, []);
 
-  // Playground State
-  const [vfs, setVfs] = useState(INITIAL_VFS);
-  const [currentPath, setCurrentPath] = useState("/home/investigator");
-  const [playgroundInput, setPlaygroundInput] = useState("");
-  const [playgroundHistory, setPlaygroundHistory] = useState([]);
-  const [playgroundEnteredCommands, setPlaygroundEnteredCommands] = useState([]);
-  const [playgroundHistoryPointer, setPlaygroundHistoryPointer] = useState(-1);
-  const [selectedEvidenceFile, setSelectedEvidenceFile] = useState(CORE_EVIDENCE_FILES[0]);
-  const [activeToolTab, setActiveToolTab] = useState("memory");
-  const [copiedLog, setCopiedLog] = useState(false);
-
-  const terminalViewportRef = useRef(null);
-  const inputRef = useRef(null);
-  const playgroundViewportRef = useRef(null);
-  const playgroundInputRef = useRef(null);
-
+  // Auto-scroll active terminal viewport
   useEffect(() => {
-    if (selectedCase) {
-      initCaseTerminal(selectedCase);
-      generateSessionCode();
-    } else {
-      setTerminalHistory([]);
+    if (sandboxMode === "missions" && terminalViewportRef.current) {
+      terminalViewportRef.current.scrollTop = terminalViewportRef.current.scrollHeight;
+    } else if (sandboxMode === "cadet" && cadetViewportRef.current) {
+      cadetViewportRef.current.scrollTop = cadetViewportRef.current.scrollHeight;
     }
-    setUserFlagInput("");
-    setFlagFeedback(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCase?.id]);
-
-  useEffect(() => {
-    initPlaygroundTerminal();
-    initCadetTerminal();
-
-    if (typeof window !== "undefined") {
-      const savedCadet = localStorage.getItem("cdi409_cadet_completed_levels");
-      if (savedCadet) {
-        try {
-          setCompletedCadetLevels(JSON.parse(savedCadet));
-        } catch (e) {}
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (defaultTab) {
-      setSandboxMode(defaultTab);
-    }
-  }, [defaultTab]);
-
-  // Keep internal terminal container scrolled to bottom without moving parent window
-  useEffect(() => {
-    if (sandboxMode === "missions") {
-      if (terminalViewportRef.current) {
-        terminalViewportRef.current.scrollTop = terminalViewportRef.current.scrollHeight;
-      }
-    } else if (sandboxMode === "playground") {
-      if (playgroundViewportRef.current) {
-        playgroundViewportRef.current.scrollTop = playgroundViewportRef.current.scrollHeight;
-      }
-    } else if (sandboxMode === "cadet") {
-      if (cadetViewportRef.current) {
-        cadetViewportRef.current.scrollTop = cadetViewportRef.current.scrollHeight;
-      }
-    }
-  }, [terminalHistory, playgroundHistory, cadetHistory, sandboxMode]);
+  }, [terminalHistory, cadetHistory, sandboxMode]);
 
   // Escape key to exit fullscreen
   useEffect(() => {
@@ -1037,262 +1690,937 @@ export default function ForensicTerminalSandbox({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isFullScreen]);
 
-  const generateSessionCode = () => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let code = "DFIR-";
-    for (let i = 0; i < 4; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
-    code += "-";
-    for (let i = 0; i < 4; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
-    setSessionCode(code);
-  };
-
-  const initCaseTerminal = (currentCase) => {
-    setTerminalHistory([]);
-  };
-
-  const initPlaygroundTerminal = () => {
-    setPlaygroundHistory([]);
-  };
-
-  // Does a typed command match a step's suggested command? (tolerant of small differences)
+  // Helper: does typed command match a step's hint? (tolerant of quotes and /evidence/ prefix)
   const commandMatchesHint = (cmd, hint) => {
     if (!cmd || !hint) return false;
-    const norm = (s) => s.toLowerCase().replace(/["']/g, "").trim();
+    const norm = (s) =>
+      s
+        .toLowerCase()
+        .replace(/["']/g, "")
+        .replace(/\/evidence\//g, "")
+        .replace(/\s+/g, " ")
+        .trim();
     const c = norm(cmd);
     const h = norm(hint);
-    if (c === h || c.includes(h)) return true;
+    if (c === h || c.includes(h) || h.includes(c)) return true;
     const hintTokens = h.split(/\s+/).filter((t) => t.length > 1);
     if (hintTokens.length === 0) return false;
     const hits = hintTokens.filter((t) => c.includes(t)).length;
     return c.split(/\s+/)[0] === hintTokens[0] && hits / hintTokens.length >= 0.6;
   };
 
-  // Execute a command in the active case terminal (used by typing AND by "Run" buttons)
-  const runCaseCommand = (rawInput) => {
-    const rawCmd = (rawInput || "").trim();
-    if (!rawCmd || !selectedCase) return;
+  const handleSuccessFlag = useCallback(
+    (c) => {
+      const alreadySolved = completedCases[c.id];
+      setCompletedCases((prev) => {
+        const next = { ...prev, [c.id]: true };
+        if (typeof window !== "undefined") {
+          localStorage.setItem("cdi409_completed_cases", JSON.stringify(next));
+        }
+        return next;
+      });
+      (c.tasks || []).forEach((_, i) => markStepDone(c.id, i));
+      if (alreadySolved) return;
+      if (onAwardXP) onAwardXP(c.xpReward);
+      if (onAwardBadge) onAwardBadge(c.badgeName);
+    },
+    [completedCases, markStepDone, onAwardXP, onAwardBadge]
+  );
 
-    if (rawCmd.toLowerCase() === "clear") {
-      setTerminalHistory([]);
+  const parseCaseCommand = (fullCmd, cmd, currentCase, sessionHistory = []) => {
+    const tokens = fullCmd.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+    const cleanTokens = tokens.map((t) => t.replace(/^["']|["']$/g, ""));
+    const args = cleanTokens.slice(1);
+    const flags = new Set();
+    const positional = [];
+    args.forEach((a) => {
+      if (a.startsWith("-") && a.length > 1 && !/^-\d+$/.test(a)) {
+        for (let i = 1; i < a.length; i++) flags.add(a[i]);
+      } else {
+        positional.push(a);
+      }
+    });
+
+    if (cmd === "clear" || cmd === "reset") {
+      return { type: "clear", text: "" };
+    }
+
+    if (cmd === "help") {
+      return {
+        type: "output",
+        text: `Kali Linux & DFIR utilities:
+  Files & Notes:  ls [-la|-lh]  cat/less [-n]  head/tail [-n N]  nano <file>  touch  cp  mv  rm
+  Search & Hash:  grep [-invcr]  wc [-l|-w|-c]  strings  xxd  file  stat  sha256sum  md5sum  b2sum
+  Networking:     ifconfig  ip [a|r|n]  ipconfig [/all]  netstat  ss  arp  route  ping  traceroute
+                  dig  nslookup  host  whois  nmap  nc  curl  wget  ufw  iptables  macchanger
+  Forensics:      volatility  tshark  tcpdump  capinfos  mmls  fls  fsstat  icat  foremost  yara
+                  exiftool  binwalk  reg-query  prefetch-dump  mft-compare  evtx-dump  sqlite3
+  System & Priv:  sudo su  su  exit  whoami  id  uname -a  lsb_release  hostnamectl  lsusb  lsblk
+                  fdisk  blkid  mount  df  free  ps  pstree  top  systemctl  journalctl  dmesg  w  last
+  Case & Law:     statute <law>  warrant-check  npc-check  tasks  submit <flag>  history  clear`
+      };
+    }
+
+    if (cmd === "man") {
+      const topic = (positional[0] || "").toLowerCase();
+      if (!topic) return { type: "error", text: "What manual page do you want?" };
+      return {
+        type: "output",
+        text: `${topic.toUpperCase()}(1)\n\nNAME\n       ${topic} - Kali forensic workstation utility\n\nSYNOPSIS\n       ${topic} [OPTION]... [FILE]...`
+      };
+    }
+
+    if (cmd === "tasks") {
+      return {
+        type: "output",
+        text: (currentCase.tasks || []).map((t, i) => `  [${i + 1}] ${t.label}`).join("\n")
+      };
+    }
+
+    if (cmd === "sudo" || cmd === "su") {
+      if (cmd === "su" || args[0] === "su" || args[0] === "-i" || args[0] === "-s") {
+        setCaseUser("root");
+        return null;
+      }
+      if (args.length > 0) {
+        const subCmdStr = args.join(" ");
+        const subMain = (args[0] || "").toLowerCase();
+        return parseCaseCommand(subCmdStr, subMain, currentCase, sessionHistory);
+      }
+      return { type: "error", text: "usage: sudo [-i | -s] command" };
+    }
+
+    if (cmd === "exit" || cmd === "logout") {
+      if (caseUser === "root") {
+        setCaseUser("investigator");
+        return { type: "output", text: "exit" };
+      }
+      return { type: "output", text: "logout" };
+    }
+
+    if (cmd === "whoami") return { type: "output", text: caseUser };
+    if (cmd === "hostname") return { type: "output", text: "fsuu-forensics" };
+    if (cmd === "id") {
+      if (caseUser === "root") {
+        return { type: "output", text: "uid=0(root) gid=0(root) groups=0(root)" };
+      }
+      return {
+        type: "output",
+        text: "uid=1000(investigator) gid=1000(investigator) groups=1000(investigator),4(adm),27(sudo),108(wireshark)"
+      };
+    }
+    if (cmd === "uname") {
+      if (flags.has("a")) {
+        return {
+          type: "output",
+          text: "Linux fsuu-forensics 6.8.0-kali1-amd64 #1 SMP PREEMPT_DYNAMIC Kali 6.8.0-1kali1 (2026-03-01) x86_64 GNU/Linux"
+        };
+      }
+      if (flags.has("r")) return { type: "output", text: "6.8.0-kali1-amd64" };
+      if (flags.has("n")) return { type: "output", text: "fsuu-forensics" };
+      if (flags.has("m")) return { type: "output", text: "x86_64" };
+      return { type: "output", text: "Linux" };
+    }
+    if (cmd === "date") return { type: "output", text: new Date().toUTCString() };
+    if (cmd === "echo") return { type: "output", text: args.join(" ") };
+    if (cmd === "history") {
+      if (sessionHistory.length === 0) return null;
+      return {
+        type: "output",
+        text: sessionHistory.map((c, idx) => `${String(idx + 1).padStart(5)}  ${c}`).join("\n")
+      };
+    }
+
+    if (cmd === "pwd") {
+      return { type: "output", text: `/evidence/${currentCase.id}` };
+    }
+
+    if (cmd === "cd") {
+      const target = positional[0];
+      if (!target || target === "." || target === `/evidence/${currentCase.id}` || target === `/evidence/${currentCase.id}/`) {
+        return null;
+      }
+      if (target === ".." || target === "/evidence" || target === "~") {
+        return { type: "error", text: `cd: restricted to active evidence mount /evidence/${currentCase.id}` };
+      }
+      return { type: "error", text: `cd: no such file or directory: ${target}` };
+    }
+
+    if (cmd === "submit") {
+      const submitted = args.join("");
+      if (!submitted) return { type: "error", text: "usage: submit FLAG{...}" };
+      if (normalizeAnswer(submitted) === normalizeAnswer(currentCase.flagSolution)) {
+        const already = completedCases[currentCase.id];
+        handleSuccessFlag(currentCase);
+        return {
+          type: "output",
+          text: already
+            ? `[OK] Verified (${currentCase.caseCode} already completed).`
+            : `[OK] Proof verified. +${currentCase.xpReward} XP · Badge unlocked: ${currentCase.badgeName}`
+        };
+      }
+      return {
+        type: "error",
+        text: `submit: invalid proof flag`
+      };
+    }
+
+    // Parse custom case terminal specification (supports structured per-command outputs + legacy plain text)
+    const spec = parseCaseTerminalSpec(currentCase.simulatedOutput, currentCase.hintCommands);
+    const hasCustomSpec = Boolean(spec.isStructured || (spec.fallbackOutput && spec.fallbackOutput.trim()));
+    const caseFiles =
+      spec.files && spec.files.length > 0
+        ? spec.files
+        : [
+            { name: "case_exhibit.log", perms: "-r--r--r--", size: 4096 },
+            { name: "chain_of_custody_receipt.txt", perms: "-r--r--r--", size: 1240 }
+          ];
+
+    const fmtHuman = (b = 0) => {
+      if (b >= 1073741824) return `${(b / 1073741824).toFixed(1)}G`;
+      if (b >= 1048576) return `${(b / 1048576).toFixed(1)}M`;
+      if (b >= 1024) return `${(b / 1024).toFixed(1)}K`;
+      return `${b}`;
+    };
+
+    const activeNotes = caseNotesFiles[currentCase.id] || {};
+    const noteFileEntries = Object.entries(activeNotes).map(([name, content]) => ({
+      name,
+      perms: "-rw-r--r--",
+      owner: caseUser,
+      size: (content || "").length,
+      isNote: true
+    }));
+    const allCaseEntries = [
+      ...caseFiles.map((f) => ({ ...f, owner: "root", isNote: false })),
+      ...noteFileEntries.filter((nf) => !caseFiles.some((cf) => cf.name.toLowerCase() === nf.name.toLowerCase()))
+    ];
+
+    const normalizeExhibitName = (rawArg = "") =>
+      String(rawArg)
+        .replace(/^\/evidence\/[^/]+\//i, "")
+        .replace(/^\/evidence\//i, "")
+        .replace(/^\/home\/investigator\//i, "")
+        .replace(/^~\//, "")
+        .replace(/^\.\//, "")
+        .trim();
+
+    // 0b. Examiner Workspace File Commands (nano / vi / touch / rm / cp / mv / echo redirection)
+    if (cmd === "nano" || cmd === "pico" || cmd === "vim" || cmd === "vi") {
+      const targetArg = positional[0] || "case_notes.txt";
+      const cleanName = normalizeExhibitName(targetArg) || "case_notes.txt";
+      const isReadOnlyExhibit = caseFiles.some((f) => f.name.toLowerCase() === cleanName.toLowerCase());
+      if (isReadOnlyExhibit) {
+        const exhibitEntry = (spec.commandOutputs || []).find((entry) =>
+          String(entry.command || "").toLowerCase().includes(cleanName.toLowerCase())
+        );
+        return {
+          type: "nano",
+          filename: cleanName,
+          filePath: `/evidence/${currentCase.id}/${cleanName}`,
+          content: exhibitEntry?.output || spec.fallbackOutput || "",
+          isNew: false,
+          readOnly: true
+        };
+      }
+      const existingNote = activeNotes[cleanName];
+      return {
+        type: "nano",
+        filename: cleanName,
+        filePath: cleanName,
+        content: existingNote !== undefined ? existingNote : "",
+        isNew: existingNote === undefined,
+        readOnly: false
+      };
+    }
+
+    if (cmd === "touch") {
+      if (positional.length === 0) return { type: "error", text: "touch: missing file operand" };
+      for (const t of positional) {
+        const cleanName = normalizeExhibitName(t);
+        if (caseFiles.some((f) => f.name.toLowerCase() === cleanName.toLowerCase())) {
+          return { type: "error", text: `touch: cannot touch '${t}': Read-only file system` };
+        }
+        setCaseNotesFiles((prev) => {
+          const map = { ...(prev[currentCase.id] || {}) };
+          if (map[cleanName] === undefined) map[cleanName] = "";
+          return { ...prev, [currentCase.id]: map };
+        });
+      }
+      return null;
+    }
+
+    if (cmd === "rm") {
+      if (positional.length === 0) return { type: "error", text: "rm: missing operand" };
+      for (const t of positional) {
+        const cleanName = normalizeExhibitName(t);
+        if (caseFiles.some((f) => f.name.toLowerCase() === cleanName.toLowerCase())) {
+          return { type: "error", text: `rm: cannot remove '${t}': Read-only file system` };
+        }
+        if (activeNotes[cleanName] === undefined) {
+          if (!flags.has("f")) return { type: "error", text: `rm: cannot remove '${t}': No such file or directory` };
+          continue;
+        }
+        setCaseNotesFiles((prev) => {
+          const map = { ...(prev[currentCase.id] || {}) };
+          delete map[cleanName];
+          return { ...prev, [currentCase.id]: map };
+        });
+      }
+      return null;
+    }
+
+    if (cmd === "cp" || cmd === "mv") {
+      if (positional.length < 2) return { type: "error", text: `${cmd}: missing destination file operand` };
+      const srcName = normalizeExhibitName(positional[0]);
+      const dstName = normalizeExhibitName(positional[1]);
+      if (caseFiles.some((f) => f.name.toLowerCase() === dstName.toLowerCase())) {
+        return { type: "error", text: `${cmd}: cannot overwrite '${positional[1]}': Read-only file system` };
+      }
+      const srcIsExhibit = caseFiles.some((f) => f.name.toLowerCase() === srcName.toLowerCase());
+      if (cmd === "mv" && srcIsExhibit) {
+        return { type: "error", text: `mv: cannot move '${positional[0]}': Read-only file system` };
+      }
+      let srcContent = activeNotes[srcName];
+      if (srcContent === undefined && srcIsExhibit) {
+        const ex = (spec.commandOutputs || []).find((entry) =>
+          String(entry.command || "").toLowerCase().includes(srcName.toLowerCase())
+        );
+        srcContent = ex?.output || spec.fallbackOutput || "";
+      }
+      if (srcContent === undefined) {
+        return { type: "error", text: `${cmd}: cannot stat '${positional[0]}': No such file or directory` };
+      }
+      setCaseNotesFiles((prev) => {
+        const map = { ...(prev[currentCase.id] || {}) };
+        map[dstName] = srcContent;
+        if (cmd === "mv") delete map[srcName];
+        return { ...prev, [currentCase.id]: map };
+      });
+      return null;
+    }
+
+    // 1. Dynamic `ls` / `dir` showing this case's evidence exhibits + investigator note files
+    if (cmd === "ls" || cmd === "dir") {
+      const isLong = flags.has("l");
+      const isAll = flags.has("a");
+      const isHuman = flags.has("h");
+      const isOne = flags.has("1");
+
+      if (!isLong) {
+        const names = [
+          ...(isAll ? [".", ".."] : []),
+          ...allCaseEntries.map((f) => f.name)
+        ];
+        return {
+          type: "output",
+          isLs: true,
+          text: names.join(isOne ? "\n" : "  ")
+        };
+      }
+
+      const lines = [`total ${allCaseEntries.length * 4}`];
+      if (isAll) {
+        lines.push(`drwxr-xr-x 2 root root ${isHuman ? "4.0K".padStart(6) : "4096".padStart(10)} Oct 12 23:20 .`);
+        lines.push(`drwxr-xr-x 4 root root ${isHuman ? "4.0K".padStart(6) : "4096".padStart(10)} Oct 12 23:20 ..`);
+      }
+      allCaseEntries.forEach((f) => {
+        const perms = f.perms || "-r--r--r--";
+        const own = f.owner || "root";
+        const sz = isHuman
+          ? fmtHuman(f.size || 0).padStart(6, " ")
+          : String(f.size || 0).padStart(10, " ");
+        lines.push(`${perms} 1 ${own} ${own} ${sz} Oct 12 23:25 ${f.name}`);
+      });
+      return {
+        type: "output",
+        isLs: true,
+        text: lines.join("\n")
+      };
+    }
+
+    const normCmd = (s) =>
+      String(s || "")
+        .toLowerCase()
+        .replace(/["']/g, "")
+        .replace(/\/evidence\/[^/\s]+\//g, "")
+        .replace(/\/evidence\//g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const findCaseFileOutput = (fileArgRaw) => {
+      const cleanName = (fileArgRaw || "")
+        .replace(/^\/evidence\/[^/]+\//i, "")
+        .replace(/^\/evidence\//i, "")
+        .replace(/^\.\//, "")
+        .toLowerCase();
+      if (!cleanName || !spec.commandOutputs?.length) return null;
+      return (
+        spec.commandOutputs.find((entry) => {
+          const eNorm = normCmd(entry.command);
+          return eNorm.includes(cleanName) && (eNorm.startsWith("cat ") || eNorm.startsWith("head ") || eNorm.startsWith("tail ") || eNorm.startsWith("parse-"));
+        }) ||
+        spec.commandOutputs.find((entry) => normCmd(entry.command).includes(cleanName)) ||
+        null
+      );
+    };
+
+    // 2. Structured Per-Command Matching (highest priority)
+    if (spec.commandOutputs && spec.commandOutputs.length > 0) {
+      const typedNorm = normCmd(fullCmd);
+
+      // 2a. Exact normalized match
+      const exactEntry = spec.commandOutputs.find((entry) => normCmd(entry.command) === typedNorm);
+      if (exactEntry) {
+        return {
+          type: "output",
+          text: exactEntry.output
+        };
+      }
+
+      // 2b. Fuzzy match against configured step commands
+      const fuzzyEntry = spec.commandOutputs.find((entry) => commandMatchesHint(fullCmd, entry.command));
+      if (fuzzyEntry) {
+        return {
+          type: "output",
+          text: fuzzyEntry.output
+        };
+      }
+    }
+
+    // 2c. Live `grep` filtering against investigator notes or any exhibit in `commandOutputs` (silent on no matches)
+    if (cmd === "grep") {
+      const pattern = positional[0] || "";
+      const fileArg = positional[1] || "";
+
+      if (!pattern) return { type: "error", text: "Usage: grep [OPTION]... PATTERNS [FILE]..." };
+      if (!fileArg) return { type: "error", text: "grep: missing file operand" };
+
+      const cleanNoteName = normalizeExhibitName(fileArg);
+      const noteText = activeNotes[cleanNoteName];
+      const matchingFileEntry =
+        noteText !== undefined
+          ? { output: noteText }
+          : findCaseFileOutput(fileArg) || (hasCustomSpec && spec.fallbackOutput ? { output: spec.fallbackOutput } : null);
+      if (!matchingFileEntry) {
+        return { type: "error", text: `grep: ${fileArg}: No such file or directory` };
+      }
+      const matched = [];
+      matchingFileEntry.output.split("\n").forEach((line, idx) => {
+        let hit = flags.has("i")
+          ? line.toLowerCase().includes(pattern.toLowerCase())
+          : line.includes(pattern);
+        if (flags.has("v")) hit = !hit;
+        if (hit) matched.push(flags.has("n") ? `${idx + 1}:${line}` : line);
+      });
+      if (flags.has("c")) return { type: "output", text: String(matched.length) };
+      return matched.length > 0 ? { type: "output", text: matched.join("\n") } : null;
+    }
+
+    // 2d. Support `cat`/`less`/`more` (-n), `head` (-n N), `tail` (-n N), `wc`, `strings`, `xxd`, `file`, `stat` on case exhibits & investigator notes
+    if (cmd === "cat" || cmd === "less" || cmd === "more" || cmd === "head" || cmd === "tail" || cmd === "wc" || cmd === "strings" || cmd === "xxd" || cmd === "hexdump" || cmd === "file" || cmd === "stat") {
+      let lineCount = 10;
+      const filesArgList = [];
+      for (let i = 0; i < args.length; i++) {
+        if ((cmd === "head" || cmd === "tail") && args[i] === "-n" && args[i + 1] !== undefined) {
+          lineCount = Math.max(0, parseInt(args[++i], 10) || 10);
+        } else if ((cmd === "head" || cmd === "tail") && /^-\d+$/.test(args[i])) {
+          lineCount = Math.max(0, parseInt(args[i].slice(1), 10) || 10);
+        } else if (!args[i].startsWith("-")) {
+          filesArgList.push(args[i]);
+        }
+      }
+      const targetArg = filesArgList[0];
+      if (!targetArg) return { type: "error", text: `${cmd}: missing file operand` };
+
+      const cleanName = normalizeExhibitName(targetArg);
+      const noteText = activeNotes[cleanName];
+      const fileMeta = allCaseEntries.find((f) => f.name.toLowerCase() === cleanName.toLowerCase());
+      const fileEntry =
+        noteText !== undefined
+          ? { output: noteText }
+          : findCaseFileOutput(targetArg) || (fileMeta && hasCustomSpec && spec.fallbackOutput ? { output: spec.fallbackOutput } : null);
+
+      if (!fileMeta && !fileEntry) {
+        return { type: "error", text: `${cmd}: ${targetArg}: No such file or directory` };
+      }
+
+      if (cmd === "file") {
+        const lower = cleanName.toLowerCase();
+        if (lower.endsWith(".pcap")) return { type: "output", text: `${targetArg}: tcpdump capture file (little-endian) - version 2.4` };
+        if (lower.endsWith(".raw") || lower.endsWith(".dd")) return { type: "output", text: `${targetArg}: data (forensic raw image)` };
+        if (lower.endsWith(".sqlite") || lower.endsWith(".db")) return { type: "output", text: `${targetArg}: SQLite 3.x database` };
+        return { type: "output", text: `${targetArg}: UTF-8 Unicode text` };
+      }
+
+      if (cmd === "stat") {
+        const sz = fileMeta?.size ?? fileEntry?.output?.length ?? 2048;
+        return {
+          type: "output",
+          text: `  File: ${targetArg}
+  Size: ${String(sz).padEnd(10)} Blocks: ${Math.ceil(sz / 512)}          IO Block: 4096   regular file
+Access: (${fileMeta?.isNote ? "0644" : "0444"}/${fileMeta?.perms || "-r--r--r--"})  Uid: ( ${fileMeta?.isNote ? "1000/investigator" : "   0/    root"})   Gid: ( ${fileMeta?.isNote ? "1000/investigator" : "   0/    root"})
+Modify: 2026-10-12 23:25:00.000000000 +0800`
+        };
+      }
+
+      const content = fileEntry?.output || "";
+      if (cmd === "wc") {
+        const l = content ? content.split("\n").length : 0;
+        const w = content.trim() ? content.trim().split(/\s+/).length : 0;
+        const c = fileMeta?.size ?? content.length;
+        if (flags.has("l") && !flags.has("w") && !flags.has("c")) return { type: "output", text: `${l} ${targetArg}` };
+        if (flags.has("w") && !flags.has("l") && !flags.has("c")) return { type: "output", text: `${w} ${targetArg}` };
+        if (flags.has("c") && !flags.has("l") && !flags.has("w")) return { type: "output", text: `${c} ${targetArg}` };
+        return { type: "output", text: ` ${l}  ${w} ${c} ${targetArg}` };
+      }
+      if (cmd === "xxd" || cmd === "hexdump") {
+        return { type: "output", text: formatCaseHexDump(content, 512) };
+      }
+      if (cmd === "strings") {
+        return { type: "output", text: content.split("\n").filter((l) => /[ -~]{4,}/.test(l)).join("\n") };
+      }
+      if (cmd === "head") {
+        return { type: "output", text: content.split("\n").slice(0, lineCount).join("\n") };
+      }
+      if (cmd === "tail") {
+        const allLines = content.split("\n");
+        return { type: "output", text: allLines.slice(Math.max(0, allLines.length - lineCount)).join("\n") };
+      }
+      if (flags.has("n")) {
+        return {
+          type: "output",
+          text: content.split("\n").map((line, idx) => `${String(idx + 1).padStart(6)}\t${line}`).join("\n")
+        };
+      }
+      return { type: "output", text: content };
+    }
+
+    // 3. Universal Cryptographic Hash (authentic raw format; checks exhibits + investigator notes)
+    if (cmd === "sha256sum" || cmd === "md5sum" || cmd === "sha1sum" || cmd === "b2sum") {
+      const target = positional[0];
+      if (!target) return { type: "error", text: `${cmd}: missing file operand` };
+      const cleanName = normalizeExhibitName(target);
+      const isNote = activeNotes[cleanName] !== undefined;
+      const known = isNote || caseFiles.some((f) => f.name.toLowerCase() === cleanName.toLowerCase());
+      if (!known && spec.files?.length > 0) {
+        return { type: "error", text: `${cmd}: ${target}: No such file or directory` };
+      }
+      const seed = isNote ? `note:${cleanName}:${activeNotes[cleanName]}` : `${currentCase.id}:${cleanName}`;
+      let h1 = 0x811c9dc5;
+      for (let i = 0; i < seed.length; i++) {
+        h1 ^= seed.charCodeAt(i);
+        h1 = Math.imul(h1, 0x01000193);
+      }
+      const hexBlock = Math.abs(h1).toString(16).padStart(8, "0");
+      const fullHex = `${hexBlock}7ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200${hexBlock}`;
+      const hash = cmd === "md5sum" ? fullHex.slice(0, 32) : cmd === "sha1sum" ? fullHex.slice(0, 40) : fullHex;
+      return {
+        type: "output",
+        text: `${hash}  ${target}`
+      };
+    }
+
+    // 4. Universal Kali Linux Network, System, Process, SleuthKit & DFIR Utilities inside Case Missions
+    const universalShellCmds = new Set([
+      "ifconfig", "ipconfig", "ip", "route", "netstat", "ss", "arp", "ping", "traceroute", "tracert",
+      "whois", "dig", "nslookup", "host", "nmap", "nc", "netcat", "curl", "wget",
+      "ufw", "iptables", "macchanger",
+      "lsb_release", "hostnamectl", "lsusb", "lspci", "blkid", "fdisk", "lsblk", "mount",
+      "ps", "pstree", "top", "htop", "df", "free", "uptime", "dmesg", "lscpu", "du",
+      "w", "who", "last", "systemctl", "service", "journalctl",
+      "env", "cal", "seq", "which", "whereis", "type", "basename", "dirname", "realpath", "base64",
+      "mmls", "fls", "fsstat", "icat", "foremost", "scalpel", "yara", "capinfos", "autopsy",
+      "volatility", "vol", "tshark", "tcpdump", "pcap-info", "binwalk", "exiftool",
+      "reg-query", "prefetch-dump", "mft-compare", "mft-dump", "evtx-dump",
+      "statute", "warrant-check", "npc-check", "chain-of-custody", "neofetch", "kali", "dragon"
+    ]);
+    if (universalShellCmds.has(cmd)) {
+      const lookupRes = executePlaygroundCommand(fullCmd, `/evidence/${currentCase.id}`, () => {}, vfs, () => {}, {
+        rawMode: true,
+        user: caseUser
+      });
+      if (lookupRes && lookupRes.type !== "error") {
+        return lookupRes;
+      }
+    }
+
+    // 5. Legacy/Custom plain-text `simulatedOutput` fallback
+    if (hasCustomSpec && spec.fallbackOutput) {
+      const isHintMatch = (currentCase.hintCommands || []).some((h) => commandMatchesHint(fullCmd, h));
+      const allowedTools = [
+        "cat", "head", "tail", "grep", "strings", "sqlite3", "parse-eml", "parse-gpx",
+        "tshark", "pcap-info", "volatility", "vol", "reg-query", "prefetch-dump",
+        "mft-compare", "whois", "statute-check", "exiftool", "file"
+      ];
+      if (isHintMatch || allowedTools.includes(cmd)) {
+        return {
+          type: "output",
+          text: spec.fallbackOutput
+        };
+      }
+    }
+
+    return {
+      type: "error",
+      text: `zsh: command not found: ${cmd}`
+    };
+  };
+
+  // Run a single Case Mission pipeline (supports `cmd | grep | head | wc -l` like a real Linux shell)
+  const runCasePipeline = (pipelineStr, currentCase, sessionHistory) => {
+    const stages = [];
+    let cur = "";
+    let q = null;
+    for (let i = 0; i < pipelineStr.length; i++) {
+      const ch = pipelineStr[i];
+      if (q) {
+        if (ch === q) q = null;
+        cur += ch;
+      } else if (ch === "'" || ch === '"') {
+        q = ch;
+        cur += ch;
+      } else if (ch === "|" && pipelineStr[i + 1] !== "|" && pipelineStr[i - 1] !== "|") {
+        if (cur.trim()) stages.push(cur.trim());
+        cur = "";
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur.trim()) stages.push(cur.trim());
+
+    if (stages.length === 0) return null;
+    const baseCmd = stages[0];
+    const mainToken = (baseCmd.split(/\s+/)[0] || "").toLowerCase();
+    let res = parseCaseCommand(baseCmd, mainToken, currentCase, sessionHistory);
+    if (!res || res.type === "error" || res.type === "clear" || res.type === "nano") return res;
+
+    for (let i = 1; i < stages.length; i++) {
+      res = applyCasePipeStage(stages[i], res.text || "");
+      if (!res || res.type === "error") return res;
+    }
+    return res;
+  };
+
+  // Execute a command in the active case terminal (supports ; and && chaining, pipes, > redirection, nano, blank Enter)
+  const runCaseCommand = (rawInput) => {
+    if (!selectedCase) return;
+    const rawCmd = (rawInput || "").trim();
+    const casePath = `/evidence/${selectedCase.id}`;
+    lastCaseTabRef.current = { caseId: null, value: null };
+
+    // Blank Enter echoes an empty prompt line, just like real zsh/bash
+    if (!rawCmd) {
+      setTerminalHistory((prev) => [
+        ...prev,
+        { type: "prompt", user: caseUser, host: "fsuu-forensics", path: casePath, command: "" }
+      ]);
       setCommandInput("");
       return;
     }
 
-    setEnteredCommands((prev) => [...prev, rawCmd]);
+    const updatedHistory = [...enteredCommands, rawCmd];
+    setEnteredCommands(updatedHistory);
     setHistoryPointer(-1);
 
-    const casePath = `/evidence/${selectedCase.id}`;
-    const cmdTokens = rawCmd.split(/\s+/);
-    const mainCmd = cmdTokens[0].toLowerCase();
-    const subCmd = cmdTokens[1] ? cmdTokens[1].toLowerCase() : "";
-
-    const result = parseCaseCommand(rawCmd, mainCmd, subCmd, selectedCase);
-    if (result && result.type === "clear") {
-      setTerminalHistory([]);
+    // Handle output redirection (`cmd > notes.txt` or `cmd >> notes.txt`) into examiner notes
+    const redirMatch = rawCmd.match(/^(.*?)\s*(>>?)\s*([^\s"'|;]+)$/);
+    if (redirMatch && redirMatch[1].trim() && redirMatch[3].trim()) {
+      const leftPart = redirMatch[1].trim();
+      const isAppend = redirMatch[2] === ">>";
+      const targetName = redirMatch[3]
+        .trim()
+        .replace(/^\/evidence\/[^/]+\//i, "")
+        .replace(/^\/evidence\//i, "")
+        .replace(/^\.\//, "");
+      const spec = parseCaseTerminalSpec(selectedCase.simulatedOutput, selectedCase.hintCommands);
+      const isReadOnly = (spec.files || []).some((f) => f.name.toLowerCase() === targetName.toLowerCase());
+      if (isReadOnly) {
+        setTerminalHistory((prev) => [
+          ...prev,
+          { type: "prompt", user: caseUser, host: "fsuu-forensics", path: casePath, command: rawCmd },
+          { type: "error", text: `zsh: read-only file system: ${redirMatch[3].trim()}` }
+        ]);
+        setCommandInput("");
+        return;
+      }
+      const leftRes = runCasePipeline(leftPart, selectedCase, updatedHistory);
+      if (leftRes?.type === "error") {
+        setTerminalHistory((prev) => [
+          ...prev,
+          { type: "prompt", user: caseUser, host: "fsuu-forensics", path: casePath, command: rawCmd },
+          leftRes
+        ]);
+        setCommandInput("");
+        return;
+      }
+      const outText = leftRes?.text || "";
+      setCaseNotesFiles((prev) => {
+        const map = { ...(prev[selectedCase.id] || {}) };
+        map[targetName] = isAppend && map[targetName] ? `${map[targetName]}\n${outText}` : outText;
+        return { ...prev, [selectedCase.id]: map };
+      });
+      setTerminalHistory((prev) => [
+        ...prev,
+        { type: "prompt", user: caseUser, host: "fsuu-forensics", path: casePath, command: rawCmd }
+      ]);
       setCommandInput("");
       return;
     }
+
+    // Split on unquoted ; or &&
+    const segments = [];
+    let segCur = "";
+    let segQ = null;
+    for (let i = 0; i < rawCmd.length; i++) {
+      const ch = rawCmd[i];
+      if (segQ) {
+        if (ch === segQ) segQ = null;
+        segCur += ch;
+      } else if (ch === "'" || ch === '"') {
+        segQ = ch;
+        segCur += ch;
+      } else if (ch === ";") {
+        if (segCur.trim()) segments.push({ cmd: segCur.trim(), op: ";" });
+        segCur = "";
+      } else if (ch === "&" && rawCmd[i + 1] === "&") {
+        if (segCur.trim()) segments.push({ cmd: segCur.trim(), op: "&&" });
+        segCur = "";
+        i++;
+      } else {
+        segCur += ch;
+      }
+    }
+    if (segCur.trim()) segments.push({ cmd: segCur.trim(), op: null });
+
+    let finalResult = null;
+    const outputChunks = [];
+    let anyLs = false;
+    let lastFailed = false;
+
+    for (let i = 0; i < segments.length; i++) {
+      if (i > 0 && segments[i - 1].op === "&&" && lastFailed) continue;
+      const segRes = runCasePipeline(segments[i].cmd, selectedCase, updatedHistory);
+      if (segRes?.type === "clear") {
+        setTerminalHistory([]);
+        setCommandInput("");
+        return;
+      }
+      if (segRes?.type === "nano") {
+        setTerminalHistory((prev) => [
+          ...prev,
+          { type: "prompt", user: caseUser, host: "fsuu-forensics", path: casePath, command: rawCmd }
+        ]);
+        setCommandInput("");
+        setCaseNanoSession(segRes);
+        return;
+      }
+      lastFailed = Boolean(segRes && segRes.type === "error");
+      finalResult = segRes;
+      if (segRes?.isLs) anyLs = true;
+      if (segRes && segRes.text !== undefined && segRes.text !== "") {
+        outputChunks.push(segRes.text);
+      }
+
+      // Silently mark matching investigation objectives done when the student runs the right command
+      if (segRes && segRes.type !== "error") {
+        const hints = selectedCase.hintCommands || [];
+        const taskCount = (selectedCase.tasks || []).length;
+        hints.forEach((h, idx) => {
+          if (idx < taskCount && commandMatchesHint(segments[i].cmd, h)) markStepDone(selectedCase.id, idx);
+        });
+        if (extractFlag(segRes.text)) {
+          for (let idx = hints.length; idx < taskCount; idx++) markStepDone(selectedCase.id, idx);
+        }
+      }
+    }
+
+    const renderedResult =
+      outputChunks.length > 0
+        ? {
+            type: lastFailed && outputChunks.length === 1 ? "error" : finalResult?.type || "output",
+            isLs: segments.length === 1 && anyLs,
+            text: outputChunks.join("\n")
+          }
+        : null;
 
     setTerminalHistory((prev) => [
       ...prev,
       {
         type: "prompt",
-        user: "investigator",
-        host: "kali",
+        user: caseUser,
+        host: "fsuu-forensics",
         path: casePath,
-        command: rawCmd,
-        text: `──(investigator㉿kali)-[${casePath}]\n└─$ ${rawCmd}`
+        command: rawCmd
       },
-      result
+      ...(renderedResult ? [renderedResult] : [])
     ]);
     setCommandInput("");
-
-    // Auto-tick investigation steps
-    if (result && result.type !== "error") {
-      const hints = selectedCase.hintCommands || [];
-      const taskCount = (selectedCase.tasks || []).length;
-      hints.forEach((h, i) => {
-        if (i < taskCount && commandMatchesHint(rawCmd, h)) markStepDone(selectedCase.id, i);
-      });
-      // Steps with no matching suggested command complete once the evidence flag is revealed
-      if (extractFlag(result.text)) {
-        for (let i = hints.length; i < taskCount; i++) markStepDone(selectedCase.id, i);
-      }
-    }
     inputRef.current?.focus();
   };
 
-  // Case Command Handler
+  // Real bash/zsh Tab completion for Case Missions (binaries + live case evidence filenames ONLY — never leaks hints)
+  const handleCaseTabComplete = () => {
+    if (!selectedCase) return;
+    const raw = commandInput || "";
+    const endsWithSpace = /\s$/.test(raw);
+    const lastSpaceIdx = raw.lastIndexOf(" ");
+    const isFirstWord = lastSpaceIdx === -1 && !endsWithSpace;
+
+    let matches = [];
+    let completed = raw;
+
+    if (isFirstWord) {
+      if (raw) {
+        matches = CASE_SHELL_BINARIES.filter((c) => c.startsWith(raw)).sort();
+        if (matches.length === 1) completed = matches[0] + " ";
+        else if (matches.length > 1) {
+          const lcp = longestCommonPrefixStr(matches);
+          if (lcp.length > raw.length) completed = lcp;
+        }
+      }
+    } else {
+      const spec = parseCaseTerminalSpec(selectedCase.simulatedOutput, selectedCase.hintCommands);
+      const exhibitNames = (
+        spec.files && spec.files.length > 0
+          ? spec.files
+          : [{ name: "case_exhibit.log" }, { name: "chain_of_custody_receipt.txt" }]
+      ).map((f) => f.name);
+      const noteNames = Object.keys(caseNotesFiles[selectedCase.id] || {});
+      const caseFileNames = Array.from(new Set([...exhibitNames, ...noteNames]));
+
+      const tokenStart = endsWithSpace ? raw.length : lastSpaceIdx + 1;
+      const prefix = raw.slice(tokenStart);
+      const slashIdx = prefix.lastIndexOf("/");
+      const dirPart = slashIdx === -1 ? "" : prefix.slice(0, slashIdx + 1);
+      const basePrefix = slashIdx === -1 ? prefix : prefix.slice(slashIdx + 1);
+
+      matches = caseFileNames.filter((name) => name.startsWith(basePrefix)).sort();
+      if (matches.length === 1) {
+        completed = raw.slice(0, tokenStart) + dirPart + matches[0] + " ";
+      } else if (matches.length > 1) {
+        const lcp = longestCommonPrefixStr(matches);
+        if (lcp.length > basePrefix.length) {
+          completed = raw.slice(0, tokenStart) + dirPart + lcp;
+        }
+      }
+    }
+
+    if (completed !== raw) {
+      setCommandInput(completed);
+      lastCaseTabRef.current = { caseId: selectedCase.id, value: completed };
+      return;
+    }
+
+    if (matches.length > 1) {
+      if (
+        lastCaseTabRef.current.caseId === selectedCase.id &&
+        lastCaseTabRef.current.value === raw
+      ) {
+        setTerminalHistory((prev) => [
+          ...prev,
+          {
+            type: "prompt",
+            user: "investigator",
+            host: "fsuu-forensics",
+            path: `/evidence/${selectedCase.id}`,
+            command: raw
+          },
+          { type: "completions", items: matches }
+        ]);
+        lastCaseTabRef.current = { caseId: null, value: null };
+      } else {
+        lastCaseTabRef.current = { caseId: selectedCase.id, value: raw };
+      }
+    }
+  };
+
+  // Real Ctrl+C interrupt for Case Missions terminal
+  const handleCaseInterrupt = () => {
+    if (!selectedCase) return;
+    lastCaseTabRef.current = { caseId: null, value: null };
+    setTerminalHistory((prev) => [
+      ...prev,
+      {
+        type: "prompt",
+        user: "investigator",
+        host: "fsuu-forensics",
+        path: `/evidence/${selectedCase.id}`,
+        command: commandInput,
+        interrupted: true
+      }
+    ]);
+    setCommandInput("");
+    setHistoryPointer(-1);
+  };
+
   const handleCaseCommandSubmit = (e) => {
     e.preventDefault();
     runCaseCommand(commandInput);
   };
 
-  // Playground Command Handler
-  const handlePlaygroundSubmit = (e) => {
-    e.preventDefault();
-    const rawCmd = playgroundInput.trim();
-    if (!rawCmd) return;
+  // Terminal Guide Command Runner
+  const runCadetCommand = (rawCmd) => {
+    const clean = (rawCmd || "").trim();
+    if (!clean) return;
 
-    setPlaygroundEnteredCommands((prev) => [...prev, rawCmd]);
-    setPlaygroundHistoryPointer(-1);
+    const nextHist = [...cadetEnteredCommands, clean];
+    setCadetEnteredCommands(nextHist);
+    setCadetHistoryPointer(-1);
+    setCadetLastCmd(clean);
 
-    const formattedPath = formatPromptPath(currentPath);
-    const newOutput = [
-      ...playgroundHistory,
-      {
-        type: "prompt",
-        user: "investigator",
-        host: "kali",
-        path: formattedPath,
-        command: rawCmd,
-        text: `──(investigator㉿kali)-[${formattedPath}]\n└─$ ${rawCmd}`
-      }
-    ];
+    const formattedPath = formatPromptPath(cadetPath, cadetUser);
+    const result = executePlaygroundCommand(clean, cadetPath, setCadetPath, vfs, setVfs, {
+      user: cadetUser,
+      commandHistory: nextHist,
+      onUserChange: setCadetUser
+    });
 
-    const result = executePlaygroundCommand(rawCmd, currentPath, setCurrentPath, vfs, setVfs);
-    if (result) {
-      if (result.type === "clear") {
-        setPlaygroundHistory([]);
-        setPlaygroundInput("");
-        return;
-      }
-      newOutput.push(result);
-    }
-
-    setPlaygroundHistory(newOutput);
-    setPlaygroundInput("");
-  };
-
-  // Run a command directly in Playground
-  const runDirectPlaygroundCmd = (cmdStr) => {
-    if (cmdStr.toLowerCase().trim() === "clear") {
-      setPlaygroundHistory([]);
+    if (result && result.type === "clear") {
+      setCadetHistory([]);
+      setCadetInput("");
       return;
     }
 
-    const formattedPath = formatPromptPath(currentPath);
-    const newOutput = [
-      ...playgroundHistory,
+    if (result && result.type === "nano") {
+      const isReadOnlyExhibit = String(result.filePath || "").startsWith("/evidence/");
+      setCadetHistory((prev) => [
+        ...prev,
+        {
+          type: "prompt",
+          user: cadetUser,
+          host: "fsuu-forensics",
+          path: formattedPath,
+          command: clean
+        }
+      ]);
+      setCadetInput("");
+      setCadetNanoSession({ ...result, readOnly: isReadOnlyExhibit });
+      return;
+    }
+
+    const appended = [
       {
         type: "prompt",
-        user: "investigator",
-        host: "kali",
+        user: cadetUser,
+        host: "fsuu-forensics",
         path: formattedPath,
-        command: cmdStr,
-        text: `──(investigator㉿kali)-[${formattedPath}]\n└─$ ${cmdStr}`
-      }
+        command: clean
+      },
+      ...(result ? [result] : [])
     ];
-
-    const result = executePlaygroundCommand(cmdStr, currentPath, setCurrentPath, vfs, setVfs);
-    if (result) {
-      if (result.type === "clear") {
-        setPlaygroundHistory([]);
-        return;
-      }
-      newOutput.push(result);
-    }
-    setPlaygroundHistory(newOutput);
-    playgroundInputRef.current?.focus();
-  };
-
-  // Up/Down Arrows for Case
-  const handleCaseKeyDown = (e) => {
-    if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (enteredCommands.length === 0) return;
-      const nextPointer = historyPointer === -1 ? enteredCommands.length - 1 : Math.max(0, historyPointer - 1);
-      setHistoryPointer(nextPointer);
-      setCommandInput(enteredCommands[nextPointer] || "");
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      if (historyPointer === -1) return;
-      const nextPointer = historyPointer + 1;
-      if (nextPointer >= enteredCommands.length) {
-        setHistoryPointer(-1);
-        setCommandInput("");
-      } else {
-        setHistoryPointer(nextPointer);
-        setCommandInput(enteredCommands[nextPointer] || "");
-      }
-    }
-  };
-
-  // Up/Down Arrows for Playground
-  const handlePlaygroundKeyDown = (e) => {
-    if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (playgroundEnteredCommands.length === 0) return;
-      const nextPointer =
-        playgroundHistoryPointer === -1
-          ? playgroundEnteredCommands.length - 1
-          : Math.max(0, playgroundHistoryPointer - 1);
-      setPlaygroundHistoryPointer(nextPointer);
-      setPlaygroundInput(playgroundEnteredCommands[nextPointer] || "");
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      if (playgroundHistoryPointer === -1) return;
-      const nextPointer = playgroundHistoryPointer + 1;
-      if (nextPointer >= playgroundEnteredCommands.length) {
-        setPlaygroundHistoryPointer(-1);
-        setPlaygroundInput("");
-      } else {
-        setPlaygroundHistoryPointer(nextPointer);
-        setPlaygroundInput(playgroundEnteredCommands[nextPointer] || "");
-      }
-    }
-  };
-
-  const initCadetTerminal = () => {
-    setCadetHistory([]);
-  };
-
-  const handleCadetSubmit = (e) => {
-    if (e) e.preventDefault();
-    const rawCmd = cadetInput.trim();
-    if (!rawCmd) return;
-
-    setCadetEnteredCommands((prev) => [...prev, rawCmd]);
-    setCadetHistoryPointer(-1);
-
-    runCadetCommand(rawCmd);
-    setCadetInput("");
-  };
-
-  const runCadetCommand = (rawCmd) => {
-    const formattedPath = formatPromptPath(cadetPath);
-    const newOutput = [
-      ...cadetHistory,
-      {
-        type: "prompt",
-        user: "investigator",
-        host: "kali",
-        path: formattedPath,
-        command: rawCmd,
-        text: `──(investigator㉿kali)-[${formattedPath}]\n└─$ ${rawCmd}`
-      }
-    ];
-
-    const result = executePlaygroundCommand(rawCmd, cadetPath, setCadetPath, vfs, setVfs);
-    if (result) {
-      if (result.type === "clear") {
-        setCadetHistory([]);
-        setCadetInput("");
-        return;
-      }
-      newOutput.push(result);
-    }
 
     // Check level fulfillment
-    const currentLvl = LINUX_CADET_LEVELS[cadetLevelIndex];
+    const currentLvl = LINUX_STUDENT_LEVELS[cadetLevelIndex];
+    const normalizedCmd = clean.toLowerCase();
     const isLevelMatch = currentLvl.acceptableCommands.some(
       (c) =>
-        rawCmd.toLowerCase().trim() === c.toLowerCase() ||
-        rawCmd.toLowerCase().trim().startsWith(c.toLowerCase()) ||
-        rawCmd.toLowerCase().trim().includes(c.toLowerCase())
+        normalizedCmd === c.toLowerCase() ||
+        normalizedCmd.startsWith(c.toLowerCase()) ||
+        normalizedCmd.includes(c.toLowerCase())
     );
 
-    if (isLevelMatch) {
+    if (isLevelMatch && (!result || result.type !== "error")) {
       const alreadyDone = completedCadetLevels[currentLvl.id];
       if (!alreadyDone) {
         const nextCompleted = { ...completedCadetLevels, [currentLvl.id]: true };
@@ -1303,293 +2631,52 @@ export default function ForensicTerminalSandbox({
         if (onAwardXP) onAwardXP(currentLvl.xpReward);
         if (onAwardBadge) onAwardBadge(currentLvl.badgeName);
 
-        newOutput.push({
+        appended.push({
           type: "success",
-          text: `\n★ LEVEL ${currentLvl.levelNumber} ACCOMPLISHED! +${currentLvl.xpReward} XP Awarded!\nBadge Unlocked: ${currentLvl.badgeIcon} ${currentLvl.badgeName}\n`
-        });
-
-        setCadetLevelFeedback({
-          success: true,
-          message: `Mission Accomplished! You earned +${currentLvl.xpReward} XP and the '${currentLvl.badgeName}' badge!`
-        });
-      } else {
-        setCadetLevelFeedback({
-          success: true,
-          message: `Command verified! (Level already completed previously)`
+          text: `★ LEVEL ${currentLvl.levelNumber} ACCOMPLISHED! +${currentLvl.xpReward} XP Awarded · Badge Unlocked: ${currentLvl.badgeName}`
         });
       }
-    } else {
-      setCadetLevelFeedback(null);
     }
 
-    setCadetHistory(newOutput);
+    setCadetHistory((prev) => [...prev, ...appended]);
+    setCadetInput("");
     cadetInputRef.current?.focus();
   };
 
-  const handleCadetKeyDown = (e) => {
+  const handleCadetSubmit = (e) => {
+    if (e) e.preventDefault();
+    runCadetCommand(cadetInput);
+  };
+
+  // Arrow-key command history navigation helpers
+  const makeHistoryKeyHandler = (commands, pointer, setPointer, setInput) => (e) => {
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (cadetEnteredCommands.length === 0) return;
-      const nextPointer =
-        cadetHistoryPointer === -1
-          ? cadetEnteredCommands.length - 1
-          : Math.max(0, cadetHistoryPointer - 1);
-      setCadetHistoryPointer(nextPointer);
-      setCadetInput(cadetEnteredCommands[nextPointer] || "");
+      if (commands.length === 0) return;
+      const nextPointer = pointer === -1 ? commands.length - 1 : Math.max(0, pointer - 1);
+      setPointer(nextPointer);
+      setInput(commands[nextPointer] || "");
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (cadetHistoryPointer === -1) return;
-      const nextPointer = cadetHistoryPointer + 1;
-      if (nextPointer >= cadetEnteredCommands.length) {
-        setCadetHistoryPointer(-1);
-        setCadetInput("");
+      if (pointer === -1) return;
+      const nextPointer = pointer + 1;
+      if (nextPointer >= commands.length) {
+        setPointer(-1);
+        setInput("");
       } else {
-        setCadetHistoryPointer(nextPointer);
-        setCadetInput(cadetEnteredCommands[nextPointer] || "");
+        setPointer(nextPointer);
+        setInput(commands[nextPointer] || "");
       }
     }
   };
 
-  const parseCaseCommand = (fullCmd, cmd, sub, currentCase) => {
-    if (cmd === "clear") {
-      setTerminalHistory([]);
-      return { type: "clear", text: "" };
-    }
-
-    if (cmd === "help" || cmd === "man") {
-      return {
-        type: "output",
-        text: `AVAILABLE COMMANDS FOR [${currentCase.caseCode}]:
-  tasks                    Show active objectives
-  ls [-la]                 List evidence files
-  cat <file>               Inspect file
-  sha256sum <file>         Calculate SHA-256 hash
-  clear                    Reset screen
-  submit <flag>            Submit discovered flag
-
-CASE SUGGESTIONS:
-${currentCase.hintCommands.map((c) => `  $ ${c}`).join("\n")}`
-      };
-    }
-
-    if (cmd === "tasks") {
-      return {
-        type: "info",
-        text: `ACTIVE CASE: [${currentCase.caseCode}] ${currentCase.title}
-OBJECTIVES:
-${currentCase.tasks.map((t, i) => `  [${i + 1}] ${t.label}`).join("\n")}`
-      };
-    }
-
-    if (cmd === "ls" || cmd === "dir") {
-      if (currentCase.id === "case-usb-01") {
-        return {
-          type: "output",
-          text: `total 4194304
--r--r--r-- 1 root root 4294967296 Oct 12 23:25 usb_image.dd
--r--r--r-- 1 root root     262144 Oct 12 23:20 SYSTEM.hive
--r--r--r-- 1 root root      65536 Oct 12 23:17 WINRAR.EXE-A92B3C11.pf
--r--r--r-- 1 root root       1240 Oct 12 23:30 chain_of_custody_receipt.txt`
-        };
-      }
-      if (currentCase.id === "case-ram-02") {
-        return {
-          type: "output",
-          text: `total 8388608
--r--r--r-- 1 root root 8589934592 Oct 12 23:55 memdump.raw
--r--r--r-- 1 root root        512 Oct 12 23:58 memdump.raw.sha256`
-        };
-      }
-      if (currentCase.id === "case-pcap-03") {
-        return {
-          type: "output",
-          text: `total 16384
--r--r--r-- 1 root root 16777216 Oct 12 22:10 suspect_traffic.pcap`
-        };
-      }
-      return {
-        type: "output",
-        text: `total 8192
--r--r--r-- 1 root root  4096 Oct 12 18:30 drone_telemetry.log
--r--r--r-- 1 root root 16384 Oct 12 18:45 sawdust_specimen_batch04.dat`
-      };
-    }
-
-    if (cmd === "pwd") {
-      return { type: "output", text: `/evidence/${currentCase.id}` };
-    }
-
-    if (cmd === "sha256sum") {
-      const target = fullCmd.split(/\s+/)[1] || "evidence.dd";
-      let hash = "7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069";
-      return {
-        type: "success",
-        text: `${hash}  ${target} [VERIFIED COURT HASH - EVIDENCE UNALTERED]`
-      };
-    }
-
-    if (cmd.startsWith("reg-query") || cmd === "reg") {
-      return {
-        type: "output",
-        text: `HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USBSTOR
---------------------------------------------------------------------------------
-Key: Disk&Ven_SanDisk&Prod_Ultra_USB_3.0&Rev_1.00
-  Subkey (Hardware Serial Number): 4C530001230415112041
-  FriendlyName:     SanDisk Ultra USB 3.0 Device
-  FirstInstallDate: 2026-10-12 23:14:02 UTC
-
-MountedDevices: Drive E:\\ (PERSONAL_DRIVE)
-[FINDING]: SanDisk USB (Serial: 4C530001230415112041) inserted at 23:14:02 UTC.`
-      };
-    }
-
-    if (cmd.startsWith("prefetch-dump") || fullCmd.includes("WINRAR.EXE")) {
-      return {
-        type: "output",
-        text: `WINDOWS PREFETCH: C:\\Windows\\Prefetch\\WINRAR.EXE-A92B3C11.pf
-Executable:            WINRAR.EXE
-Run Count:             14
-Last Run Timestamp:    2026-10-12 23:16:45 UTC
-Target:                \\DEVICE\\HARDDISKVOLUME4\\TARGET_EXPORT\\dossier_archive.rar (DRIVE E:\\)
-[FINDING]: WinRAR executed 45s after USB insertion (Run Count = 14) to archive dossiers.`
-      };
-    }
-
-    if (cmd.startsWith("mft-compare") || cmd.includes("timestomp")) {
-      return {
-        type: "output",
-        text: `NTFS $MFT TIMESTOMP AUDIT: E:\\dossier_archive.rar
-$STANDARD_INFORMATION (SIA):   2019-01-15 10:00:00 UTC (Backdated)
-$FILE_NAME (FNA):              2026-10-12 23:19:30 UTC (True Creation)
-
-DIVERGENCE CONFIRMED. Timestomping detected on $STANDARD_INFORMATION.
-FLAG UNLOCKED: FLAG{USB_4C530001230415112041_WINRAR_RUN14}`
-      };
-    }
-
-    if (cmd === "volatility" || cmd === "vol") {
-      if (fullCmd.includes("pslist")) {
-        return {
-          type: "output",
-          text: `VOLATILITY 3 PROCESS LIST:
-PID      PPID     ImageFileName        CreateTime (UTC)
-3200     2810     winword.exe          2026-10-12 23:40:11
-3824     3200     beacon.exe           2026-10-12 23:42:01 <-- SUSPICIOUS SPAWN
-[SUSPICIOUS PROCESS]: PID 3824 (beacon.exe) spawned by winword.exe via macro.`
-        };
-      }
-      if (fullCmd.includes("netscan")) {
-        return {
-          type: "output",
-          text: `VOLATILITY 3 NETWORK SCAN:
-Proto    LocalAddr:Port         ForeignAddr:Port       State        PID    Owner
-TCPv4    192.168.10.45:49712    192.168.10.144:8443    ESTABLISHED  3824   beacon.exe
-[C2 SOCKET ATTRIBUTED]: Outbound TLS tunnel to 192.168.10.144:8443!`
-        };
-      }
-      if (fullCmd.includes("malfind")) {
-        return {
-          type: "output",
-          text: `VOLATILITY 3 MALFIND:
-Process: beacon.exe Pid: 3824 Address: 0x00d10000 Permissions: PAGE_EXECUTE_READWRITE
-0x00d10000  4d 5a 90 00 03 00 00 00 (Injected Windows Executable PE Header)`
-        };
-      }
-      return { type: "output", text: "volatility usage: volatility -f memdump.raw windows.pslist | windows.netscan" };
-    }
-
-    if (fullCmd.includes("strings") || fullCmd.includes("grep")) {
-      return {
-        type: "output",
-        text: `CARVED RAM STRINGS:
-Offset 0x0089C110: BitLocker-Key: 419201-582910-192837-991823
-Offset 0x00D12E40: C2_SERVER=192.168.10.144:8443 [ESTABLISHED]
-
-FLAG UNLOCKED: FLAG{PID_3824_C2_192.168.10.144_PORT_8443}`
-      };
-    }
-
-    if (cmd.startsWith("pcap-info")) {
-      return {
-        type: "output",
-        text: `PCAP INFO: suspect_traffic.pcap (1,428 frames)
-Protocols: TCP (88%), HTTP (12%), DNS (2%)
-Source: 192.168.1.105 -> Dest: 172.67.142.12 (Spoofed Portal)`
-      };
-    }
-
-    if (cmd.startsWith("tshark")) {
-      if (fullCmd.includes("POST") || fullCmd.includes("follow") || fullCmd.includes("http")) {
-        return {
-          type: "output",
-          text: `RECONSTRUCTED TCP STREAM #2 (HTTP POST):
-Host: secure-urios-edu-ph.serveo.net
-Payload: username=admin&password=AlphaCriminology2026!
-
-FLAG UNLOCKED: FLAG{USER_admin_PASS_AlphaCriminology2026}`
-        };
-      }
-      return {
-        type: "output",
-        text: `1 192.168.1.105 -> 172.67.142.12 HTTP POST /auth/login HTTP/1.1`
-      };
-    }
-
-    if (cmd.startsWith("parse-sawdust") || fullCmd.includes("sawdust")) {
-      return {
-        type: "output",
-        text: `BOTANY REPORT: Nasipit Seaport Batch #04 Sawdust
-Species: Shorea contorta (White Lauan - CRITICALLY ENDANGERED)
-Harvest Ban: PD 705 Section 68 & Executive Order 23 (Total Logging Ban)`
-      };
-    }
-
-    if (fullCmd.includes("drone_telemetry") || fullCmd.includes("drone")) {
-      return {
-        type: "output",
-        text: `DRONE FLIGHT LOG: DJI Mavic 3 Enterprise
-Waypoint #2: Lat 8.9842° N, Lon 125.3401° E | Alt: 85m | Mt. Mayapay Protected Watershed
-
-FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
-      };
-    }
-
-    if (cmd === "submit") {
-      const submitted = fullCmd.split(/\s+/).slice(1).join("");
-      if (submitted && normalizeAnswer(submitted) === normalizeAnswer(currentCase.flagSolution)) {
-        const already = completedCases[currentCase.id];
-        handleSuccessFlag(currentCase);
-        return {
-          type: "success",
-          text: already
-            ? `Correct answer! (You already solved this case earlier.)`
-            : `Case solved! +${currentCase.xpReward} XP awarded. Badge unlocked: '${currentCase.badgeName}'.`
-        };
-      }
-      return {
-        type: "error",
-        text: `That answer is not correct yet. Look for a line that starts with FLAG{ in the results above, then try again.`
-      };
-    }
-
-    // Support custom/instructor-authored case simulated outputs & hint commands
-    if (currentCase.simulatedOutput) {
-      const isHintMatch = currentCase.hintCommands?.some(
-        (h) => fullCmd.toLowerCase().trim() === h.toLowerCase().trim() || fullCmd.toLowerCase().includes(h.toLowerCase())
-      );
-      if (isHintMatch || cmd === "cat" || cmd === "grep" || cmd === "sqlite3" || cmd === "parse-eml") {
-        return {
-          type: "output",
-          text: currentCase.simulatedOutput
-        };
-      }
-    }
-
-    return {
-      type: "error",
-      text: `"${cmd}" is not a recognized command.\nTip: click a "Run" button in the Investigation Steps panel, or type  help  to see all commands for this case.`
-    };
-  };
+  const handleCaseKeyDown = makeHistoryKeyHandler(enteredCommands, historyPointer, setHistoryPointer, setCommandInput);
+  const handleCadetKeyDown = makeHistoryKeyHandler(
+    cadetEnteredCommands,
+    cadetHistoryPointer,
+    setCadetHistoryPointer,
+    setCadetInput
+  );
 
   const handleFlagSubmitDirect = (e) => {
     e.preventDefault();
@@ -1612,439 +2699,456 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
     }
   };
 
-  const handleSuccessFlag = (c) => {
-    const alreadySolved = completedCases[c.id];
-    setCompletedCases((prev) => {
-      const next = { ...prev, [c.id]: true };
-      if (typeof window !== "undefined") localStorage.setItem("cdi409_completed_cases", JSON.stringify(next));
-      return next;
-    });
-    (c.tasks || []).forEach((_, i) => markStepDone(c.id, i));
-    if (alreadySolved) return;
-    if (onAwardXP) onAwardXP(c.xpReward);
-    if (onAwardBadge) onAwardBadge(c.badgeName);
-  };
-
-  const handleCopyPlaygroundLogs = () => {
-    const textToCopy = playgroundHistory.map((h) => h.text).join("\n");
-    navigator.clipboard?.writeText(textToCopy);
-    setCopiedLog(true);
-    setTimeout(() => setCopiedLog(false), 2000);
-  };
+  // Summary counts for header badges
+  const cadetDoneCount = Object.keys(completedCadetLevels).length;
+  const cadetProgressPct = Math.round((cadetDoneCount / LINUX_STUDENT_LEVELS.length) * 100);
+  const cadetTotalXp = Object.keys(completedCadetLevels).reduce((acc, id) => {
+    const l = LINUX_STUDENT_LEVELS.find((lvl) => lvl.id.toString() === id.toString());
+    return acc + (l ? l.xpReward : 0);
+  }, 0);
+  const solvedCasesCount = caseMissions.filter((c) => completedCases[c.id]).length;
 
   return (
     <div
-      className={`space-y-3 transition-all ${
-        isFullScreen
+      className={`space-y-3 transition-all ${isFullScreen
           ? "fixed inset-0 z-50 bg-slate-100 p-3 sm:p-4 overflow-y-auto lg:overflow-hidden flex flex-col"
           : ""
-      }`}
+        }`}
     >
-      {/* 1. Clean Professional Forensic Terminal Top Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border bg-white border-slate-200 text-slate-800 shadow-2xs transition-all shrink-0">
-        {/* Title & Subtitle */}
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-xl flex items-center justify-center font-bold shrink-0 bg-gradient-to-br from-[#002D62] to-[#001F44] text-[#C5A059] shadow-sm">
-            <TerminalIcon className="h-4 w-4" />
+      {/* 1. Executive FSUU Deep Navy Forensic Terminal Header Bar */}
+      <div className="rounded-2xl bg-gradient-to-r from-[#001F44] via-[#002D62] to-[#0A3D78] text-white p-3.5 sm:px-4 shadow-sm border border-[#001F44] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0">
+        {/* Title & Branding */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-10 w-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0 text-[#DFCA95]">
+            <TerminalIcon className="h-5 w-5" />
           </div>
-          <div>
-            <h2 className="text-sm font-bold font-serif text-[#002D62]">Forensic Terminal</h2>
-            <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1.5">
-              <span>SANS SIFT</span>
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold font-serif tracking-tight text-white truncate">
+              Forensic Linux Terminal
+            </h2>
+            <div className="text-[11px] text-sky-200/85 font-mono flex items-center gap-1.5 truncate">
+              <span>FSUU CCJE DFIR Workstation</span>
               <span>•</span>
-              <span>Client-Side Simulation</span>
+              <span>Browser Sandbox</span>
             </div>
           </div>
         </div>
 
-        {/* Clean Center Navigation Tabs */}
-        <div className="flex flex-wrap items-center p-1 rounded-xl bg-slate-100 border border-slate-200 gap-1">
-          <button
-            id="forensic-tab-simulations"
-            type="button"
-            onClick={() => setSandboxMode("simulations")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-              sandboxMode === "simulations"
-                ? "bg-[#002D62] text-white font-bold shadow-xs"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-            }`}
-          >
-            <Sparkles className={`h-3.5 w-3.5 ${sandboxMode === "simulations" ? "text-[#DFCA95]" : "text-[#002D62]"}`} />
-            <span>Simulations</span>
-          </button>
+        {/* Center 3-Mode Navigation Tabs */}
+        <div className="flex flex-wrap items-center p-1 rounded-xl bg-black/25 border border-white/10 gap-1 w-fit">
           <button
             id="forensic-tab-cadet"
+            type="button"
             onClick={() => setSandboxMode("cadet")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-              sandboxMode === "cadet"
-                ? "bg-white text-[#002D62] font-bold shadow-xs ring-1 ring-slate-200"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-            }`}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${sandboxMode === "cadet"
+                ? "bg-[#C5A059] text-[#001F44] font-bold shadow-xs"
+                : "text-slate-200 hover:text-white hover:bg-white/10"
+              }`}
           >
-            <BookOpen className="h-3.5 w-3.5 text-[#002D62]" />
+            <BookOpen className="h-3.5 w-3.5" />
             <span>Terminal Guide</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${sandboxMode === "cadet" ? "bg-[#001F44]/15 text-[#001F44]" : "bg-white/15 text-slate-200"
+                }`}
+            >
+              {cadetDoneCount}/8
+            </span>
           </button>
+
           <button
             id="forensic-tab-missions"
+            type="button"
             onClick={() => setSandboxMode("missions")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-              sandboxMode === "missions"
-                ? "bg-white text-[#002D62] font-bold shadow-xs ring-1 ring-slate-200"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-            }`}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${sandboxMode === "missions"
+                ? "bg-[#C5A059] text-[#001F44] font-bold shadow-xs"
+                : "text-slate-200 hover:text-white hover:bg-white/10"
+              }`}
           >
-            <Shield className="h-3.5 w-3.5 text-red-500" />
+            <Shield className="h-3.5 w-3.5" />
             <span>Case Missions</span>
-          </button>
-          <button
-            id="forensic-tab-playground"
-            onClick={() => setSandboxMode("playground")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-              sandboxMode === "playground"
-                ? "bg-white text-[#002D62] font-bold shadow-xs ring-1 ring-slate-200"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-            }`}
-          >
-            <Flame className="h-3.5 w-3.5 text-amber-500" />
-            <span>Playground</span>
+            {caseMissions.length > 0 && (
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${sandboxMode === "missions" ? "bg-[#001F44]/15 text-[#001F44]" : "bg-white/15 text-slate-200"
+                  }`}
+              >
+                {solvedCasesCount}/{caseMissions.length}
+              </span>
+            )}
           </button>
         </div>
 
-        {/* Right Screen Controls */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          {/* Screen Layout Switcher (shown for terminal modes) */}
-          {sandboxMode !== "simulations" && (
-            <div className="hidden xl:flex items-center gap-1 px-1.5 py-1 rounded-lg border bg-slate-100 border-slate-200 text-xs font-mono text-slate-600">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-0.5">LAYOUT:</span>
-              {[
-                { id: "right", label: "Right", tip: "Instructions left, terminal right" },
-                { id: "left", label: "Left", tip: "Terminal left, instructions right" },
-                { id: "stacked", label: "Stacked", tip: "Instructions on top, terminal below" }
-              ].map((l) => (
-                <button
-                  key={l.id}
-                  onClick={() => handleSetCliPosition(l.id)}
-                  title={l.tip}
-                  className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-                    cliPosition === l.id
-                      ? "bg-white text-[#002D62] shadow-2xs font-bold"
-                      : "text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  {l.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-mono text-slate-600">
-            <span className="text-slate-400 text-[11px]">Session:</span>
-            <span className="font-semibold text-slate-700 text-[11px]">{sessionCode || "DFIR-RJRQ-HYB2"}</span>
+        {/* Right Controls: Layout + Fullscreen */}
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          {/* Layout Switcher */}
+          <div className="hidden xl:flex items-center gap-0.5 px-1 py-0.5 rounded-lg border bg-black/25 border-white/10 text-xs font-mono">
+            {[
+              { id: "right", label: "Right", tip: "Guide left, terminal right" },
+              { id: "left", label: "Left", tip: "Terminal left, guide right" },
+              { id: "stacked", label: "Stacked", tip: "Guide top, terminal bottom" }
+            ].map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => handleSetCliPosition(l.id)}
+                title={l.tip}
+                className={`px-2 py-1 rounded text-[11px] font-semibold transition-all cursor-pointer ${
+                  cliPosition === l.id
+                    ? "bg-white text-[#002D62] font-bold"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
           </div>
 
-          <Button
-            size="sm"
-            variant="outline"
+          <button
+            type="button"
             onClick={() => setIsFullScreen(!isFullScreen)}
-            className="h-8 px-2.5 rounded-lg text-xs gap-1.5 border-slate-200 text-slate-600 hover:text-[#002D62] cursor-pointer"
+            className="h-8 px-2.5 rounded-lg text-xs border bg-white/10 border-white/15 text-white hover:bg-white/20 flex items-center gap-1.5 cursor-pointer transition-colors"
             title={isFullScreen ? "Exit Fullscreen (Esc)" : "Fullscreen"}
           >
             {isFullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-          </Button>
+            <span className="hidden sm:inline">{isFullScreen ? "Exit" : "Expand"}</span>
+          </button>
         </div>
       </div>
 
       {/* =========================================================================
-          VIEW -1: CHAPTER 1 INTERACTIVE SIMULATIONS (NON-TECH HYBRID MODE)
-         ========================================================================= */}
-      {sandboxMode === "simulations" && (
-        <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl overflow-hidden">
-          <ChapterOneSimulationsHub
-            userId={userId}
-            studentName={studentName}
-            onAwardXP={onAwardXP}
-            onAwardBadge={onAwardBadge}
-          />
-        </div>
-      )}
-
-      {/* =========================================================================
-          VIEW 0: GAMIFIED LINUX CADET ACADEMY (INTERACTIVE TUTORIAL)
+          VIEW 0: GUIDED LINUX TERMINAL ACADEMY (8 PROGRESSIVE LEVELS)
          ========================================================================= */}
       {sandboxMode === "cadet" && (
         <div className={`space-y-3 ${isFullScreen ? "flex-1 min-h-0 flex flex-col overflow-hidden" : ""}`}>
+          {/* Clean 8-Step Command Roadmap Bar */}
+          <div className="p-3.5 rounded-2xl border bg-white border-slate-200 shadow-2xs space-y-3 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="h-7 w-7 rounded-lg bg-[#002D62]/10 text-[#002D62] flex items-center justify-center shrink-0">
+                  <GraduationCap className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold font-serif text-[#002D62] leading-tight">
+                    Essential Forensic Linux Skills
+                  </div>
+                  <div className="text-[10.5px] text-slate-500">
+                    Type each command in the terminal to complete all 8 levels before starting Case Missions.
+                  </div>
+                </div>
+              </div>
 
-          {/* Level Progress Map & Stats Bar */}
-          <div className="p-2.5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0 transition-all bg-white border-slate-200 shadow-2xs">
-            {/* Level Selector Buttons */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
-              <span className="text-xs font-bold font-serif shrink-0 mr-1 flex items-center gap-1 text-[#002D62]">
-                <GraduationCap className="h-3.5 w-3.5 text-[#C5A059]" />
-                Levels:
-              </span>
-              {LINUX_CADET_LEVELS.map((lvl, idx) => {
+              {/* Overall Completion & Rank */}
+              <div className="flex items-center gap-2 shrink-0 text-xs">
+                <div className="px-2.5 py-1 rounded-xl border font-mono text-[11px] flex items-center gap-1.5 bg-amber-50/80 border-amber-200 text-amber-900">
+                  <Flame className="h-3.5 w-3.5 text-amber-500" />
+                  <span>
+                    <strong>{cadetDoneCount}/8</strong> ({cadetProgressPct}%)
+                  </span>
+                  <span className="text-amber-300">•</span>
+                  <span className="font-bold text-[#002D62]">{cadetTotalXp} XP</span>
+                </div>
+                <Badge className="border-none font-mono text-[10px] bg-[#002D62] text-[#DFCA95] flex items-center gap-1.5 px-2.5 py-1">
+                  {cadetDoneCount === 8 ? (
+                    <>
+                      <Award className="h-3.5 w-3.5 text-[#DFCA95]" />
+                      <span>Certified Examiner</span>
+                    </>
+                  ) : cadetDoneCount >= 4 ? (
+                    <>
+                      <Search className="h-3.5 w-3.5 text-[#DFCA95]" />
+                      <span>Terminal Investigator</span>
+                    </>
+                  ) : (
+                    <>
+                      <Shield className="h-3.5 w-3.5 text-[#DFCA95]" />
+                      <span>Lab Trainee</span>
+                    </>
+                  )}
+                </Badge>
+              </div>
+            </div>
+
+            {/* 8 Command Step Pills (showing actual command label on each step!) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-1.5">
+              {LINUX_STUDENT_LEVELS.map((lvl, idx) => {
                 const isSelected = cadetLevelIndex === idx;
-                const isDone = completedCadetLevels[lvl.id];
+                const isDone = Boolean(completedCadetLevels[lvl.id]);
+                const shortCmd = lvl.primaryCommand.split(/\s+/)[0];
 
                 return (
                   <button
                     key={lvl.id}
+                    type="button"
+                    title={`Level ${lvl.levelNumber}: ${lvl.title} (${lvl.primaryCommand})`}
                     onClick={() => {
                       setCadetLevelIndex(idx);
-                      setCadetLevelFeedback(null);
                       setCadetShowHint(false);
+                      cadetInputRef.current?.focus();
                     }}
-                    className={`h-7 px-2.5 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-all shrink-0 ${
+                    className={`px-2.5 py-1.5 rounded-xl text-left border transition-all cursor-pointer flex items-center justify-between gap-1.5 ${
                       isSelected
-                        ? "bg-[#002D62] text-white shadow-xs ring-2 ring-[#C5A059]/50"
+                        ? "bg-[#002D62] text-white border-[#002D62] shadow-xs ring-2 ring-[#C5A059]/50"
                         : isDone
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
-                        : "bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100"
+                        ? "bg-emerald-50/80 text-emerald-900 border-emerald-200 hover:bg-emerald-100/70"
+                        : "bg-[#FAFBFD] text-slate-600 border-slate-200 hover:border-[#002D62]/40 hover:text-[#002D62]"
                     }`}
                   >
-                    <span className="shrink-0">{getCadetLevelIcon(lvl.id, "h-3.5 w-3.5")}</span>
-                    <span>L{lvl.levelNumber}</span>
-                    {isDone && <Check className="h-3 w-3 text-emerald-400 stroke-[3]" />}
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <span
+                        className={`text-[10px] font-mono font-bold px-1 rounded ${
+                          isSelected
+                            ? "bg-white/15 text-[#DFCA95]"
+                            : isDone
+                            ? "bg-emerald-200/70 text-emerald-800"
+                            : "bg-slate-200/80 text-slate-600"
+                        }`}
+                      >
+                        {lvl.levelNumber}
+                      </span>
+                      <span className="font-mono text-[11px] font-bold truncate">{shortCmd}</span>
+                    </div>
+                    {isDone ? (
+                      <CheckCircle2
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isSelected ? "text-[#DFCA95]" : "text-emerald-600"
+                        }`}
+                      />
+                    ) : (
+                      <span className={`shrink-0 ${isSelected ? "text-[#DFCA95]" : "text-slate-400"}`}>
+                        {getCadetLevelIcon(lvl.id, "h-3 w-3")}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            {/* Overall Cadet Score & Rank */}
-            <div className="flex items-center gap-2.5 shrink-0 text-xs">
-              <div className="px-2.5 py-1 rounded-lg border font-mono text-[11px] flex items-center gap-1.5 bg-amber-50 border-amber-200 text-amber-900">
-                <Flame className="h-3.5 w-3.5 text-amber-500" />
-                <span>
-                  <strong>{Object.keys(completedCadetLevels).length} / 8</strong> Done
-                </span>
-                <span className="text-amber-400">•</span>
-                <span className="font-bold text-[#002D62]">
-                  {Object.keys(completedCadetLevels).reduce((acc, id) => {
-                    const l = LINUX_CADET_LEVELS.find((lvl) => lvl.id.toString() === id.toString());
-                    return acc + (l ? l.xpReward : 0);
-                  }, 0)}{" "}
-                  XP
-                </span>
-              </div>
-              <Badge className="border-none font-mono text-[10px] bg-[#002D62] text-[#C5A059] flex items-center gap-1.5 px-2.5 py-1">
-                {Object.keys(completedCadetLevels).length === 8 ? (
-                  <>
-                    <Award className="h-3.5 w-3.5 text-[#C5A059]" />
-                    <span>Certified Examiner</span>
-                  </>
-                ) : Object.keys(completedCadetLevels).length >= 4 ? (
-                  <>
-                    <Search className="h-3.5 w-3.5 text-[#C5A059]" />
-                    <span>Terminal Scout</span>
-                  </>
-                ) : (
-                  <>
-                    <Shield className="h-3.5 w-3.5 text-[#C5A059]" />
-                    <span>Student Recruit</span>
-                  </>
-                )}
-              </Badge>
+            {/* Smooth Progress Track */}
+            <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-[#002D62] via-[#0A3D78] to-[#C5A059] transition-all duration-300"
+                style={{ width: `${cadetProgressPct}%` }}
+              />
             </div>
           </div>
 
-          {/* Side-by-Side or Stacked Student Workspace */}
+          {/* Side-by-Side or Stacked Workspace */}
           {(() => {
             const currentLvl = LINUX_STUDENT_LEVELS[cadetLevelIndex];
-            const isLvlDone = completedCadetLevels[currentLvl.id];
+            const isLvlDone = Boolean(completedCadetLevels[currentLvl.id]);
 
-            // 1. Content Panel (Quest Brief, Criminology Concept, Mission Goal, Hints)
             const questCard = (
-              <Card className="p-4 rounded-xl space-y-3 flex flex-col justify-between transition-all bg-white border-slate-200 shadow-2xs">
-                {/* Header */}
-                <div className="space-y-2 border-b pb-2.5 border-slate-100">
-                  <div className="flex items-center justify-between gap-2">
+              <Card className="rounded-2xl overflow-hidden flex flex-col justify-between transition-all bg-white border-slate-200 shadow-2xs">
+                {/* Navy-Gold Top Accent Strip */}
+                <div className="h-1 bg-gradient-to-r from-[#002D62] via-[#0A3D78] to-[#C5A059]" />
+
+                <div className="p-4 sm:p-5 space-y-4 flex-1">
+                  {/* Level Header */}
+                  <div className="flex items-start justify-between gap-2.5 pb-3 border-b border-slate-100">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="h-8 w-8 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 bg-[#002D62] text-[#C5A059]">
-                        {getCadetLevelIcon(currentLvl.id, "h-4 w-4")}
+                      <div className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0 bg-[#002D62] text-[#DFCA95] shadow-2xs">
+                        {getCadetLevelIcon(currentLvl.id, "h-4.5 w-4.5")}
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[10px] font-mono font-bold text-[#C5A059] uppercase tracking-wider block">
-                          Level {currentLvl.levelNumber} of 8
+                        <span className="text-[10px] font-mono font-bold text-[#9A742E] uppercase tracking-wider block">
+                          Level {currentLvl.levelNumber} of 8 · {currentLvl.concept}
                         </span>
-                        <h3 className="text-sm font-bold font-serif leading-tight truncate text-[#002D62]">
+                        <h3 className="text-sm sm:text-base font-bold font-serif leading-snug text-[#002D62]">
                           {currentLvl.title}
                         </h3>
                       </div>
                     </div>
                     {isLvlDone ? (
-                      <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] font-mono shrink-0">
-                        ✓ DONE (+{currentLvl.xpReward} XP)
+                      <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-mono shrink-0">
+                        ✓ DONE
                       </Badge>
                     ) : (
-                      <Badge className="bg-amber-100 text-amber-900 border-amber-200 text-[10px] font-mono shrink-0 animate-pulse">
-                        ACTIVE (+{currentLvl.xpReward} XP)
+                      <Badge className="bg-amber-50 text-[#9A742E] border border-amber-200 text-[10px] font-mono shrink-0">
+                        +{currentLvl.xpReward} XP
                       </Badge>
                     )}
                   </div>
-                </div>
 
-                {/* Concept & Forensic Criminology Context */}
-                <div className="space-y-2 text-xs">
-                  <p className="leading-relaxed font-sans text-[11.5px] text-slate-700">
-                    {currentLvl.description}
-                  </p>
-
-                  <div className="p-2.5 rounded-lg text-[11px] flex items-start gap-2 leading-relaxed border bg-blue-50/70 border-blue-200/80 text-[#002D62]">
-                    <Scale className="h-3.5 w-3.5 shrink-0 mt-0.5 text-cyan-400" />
-                    <div>
-                      <strong className="font-serif">Why Investigators Use This:</strong>{" "}
-                      <span className="text-slate-700">
-                        {currentLvl.whyCriminology}
+                  {/* 1. Command to Practice (Front & Center) */}
+                  <div className="p-3.5 rounded-2xl bg-[#FAFBFD] border border-slate-200/90 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider font-mono text-[#002D62] flex items-center gap-1.5">
+                        <TerminalIcon className="h-3.5 w-3.5 text-[#C5A059]" /> Type This Command
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        Press Enter in terminal
                       </span>
                     </div>
-                  </div>
-                </div>
 
-                {/* Mission Goal Box (Clean Institutional FSUU Styling) */}
-                <div className="p-3.5 bg-gradient-to-br from-slate-50 via-white to-blue-50/40 rounded-xl border border-slate-200 space-y-2.5 shadow-2xs">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#002D62] font-serif font-bold flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-[#C5A059]" /> Level Objective
-                    </span>
-                    <span className="text-slate-500 font-mono text-[10px] font-semibold bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                      {currentLvl.concept}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-700 leading-relaxed font-sans">
-                    {currentLvl.instructions}
-                  </p>
-
-                  {/* Primary Command Execution Card */}
-                  <div className="pt-2 border-t border-slate-200/80 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <code className="text-[#002D62] font-mono text-xs font-bold truncate bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 flex-1 flex items-center gap-1.5">
-                        <span className="text-slate-400 font-normal select-none">$</span>
-                        <span>{currentLvl.primaryCommand}</span>
+                    {/* Dark Authentic Command Preview + Copy Button */}
+                    <div className="flex items-center gap-2 p-2.5 rounded-xl bg-[#0B1220] border border-slate-800 text-white">
+                      <code className="font-mono text-xs sm:text-[13px] font-semibold flex-1 truncate flex items-center gap-2">
+                        <span className="text-[#00e5ff] select-none shrink-0">$</span>
+                        <span className="text-emerald-300 truncate">{currentLvl.primaryCommand}</span>
                       </code>
-
-                      <Button
-                        size="sm"
+                      <button
                         type="button"
-                        onClick={() => runCadetCommand(currentLvl.primaryCommand)}
-                        className="h-8 px-3 rounded-lg text-xs font-bold gap-1.5 bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] shadow-2xs cursor-pointer shrink-0 transition-transform active:scale-95"
-                        title="Click to execute this command in the terminal"
+                        onClick={() => handleCopyGuideCmd("primary", currentLvl.primaryCommand)}
+                        className="h-7 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[11px] font-sans font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                        title="Copy command text"
                       >
-                        <Play className="h-3 w-3 fill-current" />
-                        <span>Run</span>
-                      </Button>
-
-                      <Button
-                        size="sm"
-                        type="button"
-                        variant="outline"
-                        onClick={() => {
-                          setCadetInput(currentLvl.primaryCommand);
-                          cadetInputRef.current?.focus();
-                        }}
-                        className="h-8 px-2.5 rounded-lg text-xs border-slate-200 text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 shrink-0"
-                        title="Copy command to terminal prompt"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </Button>
+                        {copiedCmdTag === "primary" ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-400" />
+                            <span className="text-emerald-300">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
                     </div>
 
-                    {/* Secondary command if available */}
+                    <p className="text-xs text-slate-700 leading-relaxed">{currentLvl.instructions}</p>
+
+                    {/* Expected Output Indicator */}
+                    {currentLvl.sampleOutputSummary && (
+                      <div className="text-[11px] text-slate-500 bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        <span>
+                          <strong className="text-slate-700">Expected output:</strong>{" "}
+                          {currentLvl.sampleOutputSummary}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Optional Bonus Command */}
                     {currentLvl.secondaryCommand && (
-                      <div className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-blue-50/50 border border-blue-100 text-[11px]">
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-blue-50/60 border border-blue-100 text-[11px]">
                         <span className="text-slate-600 truncate">
-                          Also explore: <code className="font-mono font-bold text-[#002D62]">{currentLvl.secondaryCommand}</code>
+                          Also try:{" "}
+                          <code className="font-mono font-bold text-[#002D62]">
+                            {currentLvl.secondaryCommand}
+                          </code>
                         </span>
                         <button
                           type="button"
-                          onClick={() => runCadetCommand(currentLvl.secondaryCommand)}
-                          className="px-2 py-0.5 rounded text-[10px] font-bold font-mono text-[#002D62] hover:bg-blue-100 transition-colors flex items-center gap-1 shrink-0 cursor-pointer"
+                          onClick={() => handleCopyGuideCmd("secondary", currentLvl.secondaryCommand)}
+                          title="Copy bonus command"
+                          className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-[#002D62] hover:bg-blue-100 transition-colors inline-flex items-center gap-1 shrink-0 cursor-pointer"
                         >
-                          <Play className="h-2.5 w-2.5 fill-current" />
-                          <span>Run</span>
+                          {copiedCmdTag === "secondary" ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-600" />
+                              <span className="text-emerald-700">Copied</span>
+                            </>
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
                         </button>
                       </div>
                     )}
                   </div>
 
-                  {/* Hint Toggle */}
-                  <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
+                  {/* 2. Criminology Context (Concise & Scannable) */}
+                  <div className="space-y-2 text-xs">
+                    <p className="leading-relaxed text-slate-600">{currentLvl.description}</p>
+                    <div className="p-3 rounded-xl text-[11.5px] flex items-start gap-2.5 leading-relaxed border bg-blue-50/60 border-blue-200/70 text-[#002D62]">
+                      <Scale className="h-4 w-4 shrink-0 mt-0.5 text-[#002D62]" />
+                      <div>
+                        <strong className="font-serif">Criminology &amp; Court Relevance:</strong>{" "}
+                        <span className="text-slate-700">{currentLvl.whyCriminology}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Collapsible Syntax Breakdown / Tip */}
+                  <div className="pt-1">
                     <button
                       type="button"
-                      onClick={() => setCadetShowHint(!cadetShowHint)}
-                      className="text-slate-500 hover:text-slate-800 flex items-center gap-1 font-medium transition-colors text-[11px] cursor-pointer"
+                      onClick={() => setCadetShowHint((prev) => !prev)}
+                      className="text-slate-500 hover:text-[#002D62] inline-flex items-center gap-1.5 font-semibold transition-colors text-[11.5px] cursor-pointer"
                     >
                       <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
-                      <span>{cadetShowHint ? "Hide Explanation" : "Need help? View Tip"}</span>
+                      <span>{cadetShowHint ? "Hide Command Breakdown" : "Show Command Breakdown & Tip"}</span>
                     </button>
-                    {isLvlDone && (
-                      <span className="text-emerald-700 font-bold text-[11px] flex items-center gap-1">
-                        <Check className="h-3 w-3 stroke-[3]" /> Completed
-                      </span>
+
+                    {cadetShowHint && (
+                      <div className="mt-2 p-3 bg-amber-50/90 rounded-xl text-xs text-amber-950 border border-amber-200 space-y-1 animate-in fade-in leading-relaxed">
+                        <div>
+                          <strong className="font-serif text-[#002D62]">Quick Tip:</strong> {currentLvl.hint}
+                        </div>
+                        <div className="text-[11px] text-slate-700">{currentLvl.keyLearning}</div>
+                      </div>
                     )}
                   </div>
 
-                  {cadetShowHint && (
-                    <div className="p-2.5 bg-amber-50/80 rounded-xl text-xs text-amber-950 border border-amber-200/80 space-y-1 animate-in fade-in leading-relaxed">
-                      <div><strong className="font-serif text-[#002D62]">Hint:</strong> {currentLvl.hint}</div>
-                      <div className="text-[11px] text-slate-600">{currentLvl.keyLearning}</div>
+                  {/* Completion Banner */}
+                  {isLvlDone && (
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex items-center justify-between gap-2 animate-in fade-in">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-bold text-emerald-800 truncate">
+                            Level {currentLvl.levelNumber} Complete!
+                          </div>
+                          <div className="text-[10.5px] text-emerald-900 truncate">
+                            Badge unlocked: <strong>{currentLvl.badgeName}</strong>
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono text-[10px] font-bold bg-white px-2 py-0.5 rounded-full text-emerald-800 border border-emerald-200 shrink-0">
+                        +{currentLvl.xpReward} XP
+                      </span>
                     </div>
                   )}
                 </div>
 
-                {/* Level Complete Feedback & Next Action Banner */}
-                {isLvlDone && (
-                  <div className="p-3 rounded-xl bg-gradient-to-r from-emerald-500/15 via-emerald-500/10 to-teal-500/10 border border-emerald-300 text-emerald-950 text-xs space-y-2 animate-in fade-in">
-                    <div className="flex items-center gap-2 font-bold text-emerald-800">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>Level {currentLvl.levelNumber} Accomplished!</span>
-                      <span className="ml-auto font-mono text-[10px] bg-emerald-100 px-2 py-0.5 rounded text-emerald-800 border border-emerald-200">
-                        +{currentLvl.xpReward} XP
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-emerald-900 leading-snug flex items-center gap-1.5 flex-wrap">
-                      <span>Badge Unlocked:</span>
-                      <span className="font-semibold inline-flex items-center gap-1 bg-emerald-100/80 px-2 py-0.5 rounded border border-emerald-300">
-                        {getCadetLevelIcon(currentLvl.id, "h-3.5 w-3.5 text-emerald-800")}
-                        <span>{currentLvl.badgeName}</span>
-                      </span>
-                    </p>
+                {/* Prev / Next Level Footer */}
+                <div className="px-4 sm:px-5 py-3 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={cadetLevelIndex === 0}
+                    onClick={() => {
+                      setCadetLevelIndex((prev) => Math.max(0, prev - 1));
+                      setCadetShowHint(false);
+                      cadetInputRef.current?.focus();
+                    }}
+                    className="h-8 px-3 rounded-xl text-xs border-slate-200 bg-white text-slate-700 cursor-pointer disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5 mr-1" /> Previous
+                  </Button>
 
-                    {cadetLevelIndex < LINUX_STUDENT_LEVELS.length - 1 ? (
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setCadetLevelIndex((prev) => prev + 1);
-                          setCadetLevelFeedback(null);
-                          setCadetShowHint(false);
-                        }}
-                        className="w-full h-8 rounded-lg bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs mt-1 cursor-pointer"
-                      >
-                        <span>Continue to Level {cadetLevelIndex + 2}: {LINUX_STUDENT_LEVELS[cadetLevelIndex + 1]?.title.split("&")[0].trim()}</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        onClick={() => setSandboxMode("missions")}
-                        className="w-full h-8 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs mt-1 cursor-pointer"
-                      >
-                        <span className="flex items-center gap-1.5">
-                          Graduate to Case Missions
-                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-200" />
-                        </span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Button>
-                    )}
-                  </div>
-                )}
+                  {cadetLevelIndex < LINUX_STUDENT_LEVELS.length - 1 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        setCadetLevelIndex((prev) => prev + 1);
+                        setCadetShowHint(false);
+                        cadetInputRef.current?.focus();
+                      }}
+                      className="h-8 px-3.5 rounded-xl bg-[#002D62] hover:bg-[#001F44] text-[#DFCA95] font-bold text-xs cursor-pointer"
+                    >
+                      Next: Level {cadetLevelIndex + 2} <ArrowRight className="h-3.5 w-3.5 ml-1" />
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setSandboxMode("missions")}
+                      className="h-8 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer"
+                    >
+                      Start Case Missions <ShieldCheck className="h-3.5 w-3.5 ml-1" />
+                    </Button>
+                  )}
+                </div>
               </Card>
             );
 
-            // 2. Terminal CLI Panel (Clean Kali Linux Terminal)
             const terminalComponent = (
               <KaliTerminalWindow
-                title={`investigator@kali: ${formatPromptPath(cadetPath)}`}
-                path={formatPromptPath(cadetPath)}
+                title={`${cadetUser}@fsuu-forensics: ${formatPromptPath(cadetPath, cadetUser)}`}
+                path={formatPromptPath(cadetPath, cadetUser)}
+                user={cadetUser}
                 history={cadetHistory}
                 inputValue={cadetInput}
                 onInputChange={setCadetInput}
@@ -2052,39 +3156,64 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
                 onSubmit={handleCadetSubmit}
                 viewportRef={cadetViewportRef}
                 inputRef={cadetInputRef}
-                minHeight="600px"
+                minHeight="580px"
                 height="620px"
                 onClear={() => setCadetHistory([])}
                 onReset={() => {
-                  setCadetHistory([]);
                   setCadetPath("/home/investigator");
-                  setCadetLevelFeedback(null);
+                  setCadetUser("investigator");
+                  setCadetNanoSession(null);
+                  setCadetLastCmd("");
+                  setCadetHistory(
+                    createWelcomeHistory(
+                      "TERMINAL GUIDE",
+                      `Session reset. Ready for Level ${currentLvl.levelNumber}: run '${currentLvl.primaryCommand}'.`
+                    )
+                  );
                 }}
                 onCopyLogs={() => {
                   const text = cadetHistory.map((l) => l.text || l.command || "").join("\n");
                   navigator.clipboard?.writeText(text);
                 }}
-                onRunCommand={(cmd) => runCadetCommand(cmd)}
+                nanoSession={cadetNanoSession}
+                onNanoSave={(filePath, nextContent) => {
+                  const parent = filePath.substring(0, filePath.lastIndexOf("/")) || "/";
+                  const name = filePath.split("/").pop();
+                  setVfs((prev) => {
+                    const nextDirs = { ...prev.dirs };
+                    if (nextDirs[parent] && !nextDirs[parent].includes(name)) {
+                      nextDirs[parent] = [...nextDirs[parent], name];
+                    }
+                    return {
+                      ...prev,
+                      dirs: nextDirs,
+                      files: {
+                        ...prev.files,
+                        [filePath]: {
+                          size: nextContent.length,
+                          perms: prev.files[filePath]?.perms || "-rw-r--r--",
+                          owner: prev.files[filePath]?.owner || cadetUser,
+                          description: prev.files[filePath]?.description || "File edited in GNU nano",
+                          content: nextContent
+                        }
+                      }
+                    };
+                  });
+                }}
+                onNanoExit={() => setCadetNanoSession(null)}
                 isFullScreen={isFullScreen}
                 setIsFullScreen={setIsFullScreen}
                 sessionCode={sessionCode}
+                extraSuggestions={[currentLvl.primaryCommand, currentLvl.secondaryCommand].filter(Boolean)}
+                lastCommand={cadetLastCmd}
               />
             );
 
-            // Responsive Layout Selection: Left | Right | Stacked
             if (cliPosition === "left") {
               return (
-                <div
-                  className={`grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch ${
-                    isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""
-                  }`}
-                >
-                  <div className="lg:col-span-8 h-full min-h-0">{terminalComponent}</div>
-                  <div
-                    className={`lg:col-span-4 h-full ${
-                      isFullScreen ? "overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300" : ""
-                    }`}
-                  >
+                <div className={`grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch ${isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""}`}>
+                  <div className="lg:col-span-7 xl:col-span-8 h-full min-h-0">{terminalComponent}</div>
+                  <div className={`lg:col-span-5 xl:col-span-4 h-full ${isFullScreen ? "overflow-y-auto pr-1" : ""}`}>
                     {questCard}
                   </div>
                 </div>
@@ -2100,21 +3229,12 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
               );
             }
 
-            // Default: cliPosition === "right" or in fullscreen (Split view: Content Left, CLI Right)
             return (
-              <div
-                className={`grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch ${
-                  isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""
-                }`}
-              >
-                <div
-                  className={`lg:col-span-4 h-full ${
-                    isFullScreen ? "overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300" : ""
-                  }`}
-                >
+              <div className={`grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch ${isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""}`}>
+                <div className={`lg:col-span-5 xl:col-span-4 h-full ${isFullScreen ? "overflow-y-auto pr-1" : ""}`}>
                   {questCard}
                 </div>
-                <div className="lg:col-span-8 h-full min-h-0">{terminalComponent}</div>
+                <div className="lg:col-span-7 xl:col-span-8 h-full min-h-0">{terminalComponent}</div>
               </div>
             );
           })()}
@@ -2122,43 +3242,44 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
       )}
 
       {/* =========================================================================
-          VIEW A: GUIDED CASE MISSIONS (CTF DOCKETS)
+          VIEW A: FACULTY CASE MISSIONS (CTF DOCKETS)
          ========================================================================= */}
       {sandboxMode === "missions" && (
         <div className={`space-y-3 ${isFullScreen ? "flex-1 min-h-0 flex flex-col overflow-hidden" : ""}`}>
-          {/* Case Missions Header & Toggle Control Bar */}
-          <div className="flex items-center justify-between gap-3 p-2.5 px-3 bg-white rounded-xl border border-slate-200 shadow-2xs shrink-0">
+          {/* Case Missions Control Bar */}
+          <div className="flex items-center justify-between gap-3 p-2.5 px-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-7 w-7 rounded-lg bg-[#002D62] text-[#C5A059] flex items-center justify-center shrink-0 shadow-2xs">
-                <Shield className="h-3.5 w-3.5 text-[#C5A059]" />
+              <div className="h-8 w-8 rounded-xl bg-[#002D62] text-[#DFCA95] flex items-center justify-center shrink-0">
+                <Shield className="h-4 w-4" />
               </div>
               <div className="flex items-center gap-2 flex-wrap min-w-0">
                 <span className="text-xs font-bold font-serif text-[#002D62]">
-                  Case Missions Roster
+                  Faculty Case Missions
                 </span>
                 <Badge variant="outline" className="text-[10px] font-mono border-slate-200 text-slate-600">
-                  {caseMissions.length} Cases
+                  {caseMissions.length} Published
                 </Badge>
-                <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded flex items-center gap-1 shrink-0">
-                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                  {caseMissions.filter((c) => completedCases[c.id]).length} / {caseMissions.length} Solved
-                </span>
+                {caseMissions.length > 0 && (
+                  <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0">
+                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    {solvedCasesCount} / {caseMissions.length} Solved
+                  </span>
+                )}
               </div>
             </div>
 
             {caseMissions.length > 0 && selectedCase && (
               <div className="flex items-center gap-2 shrink-0">
-                {/* Active Case Quick Summary when Collapsed */}
                 {!showMissionsList && (
                   <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs">
                     <span className="text-slate-400 font-mono text-[10px]">Active:</span>
                     <span className="font-mono font-bold text-[#002D62] text-[11px]">{selectedCase.caseCode}</span>
-                    <span className="text-slate-700 font-serif truncate max-w-[170px] font-medium">{selectedCase.title.split("(")[0]}</span>
-                    <span className="text-[#C5A059] font-mono font-bold text-[10px]">+{selectedCase.xpReward} XP</span>
+                    <span className="text-slate-700 font-serif truncate max-w-[170px] font-medium">
+                      {selectedCase.title.split("(")[0]}
+                    </span>
                   </div>
                 )}
 
-                {/* Prev/Next Quick Switcher */}
                 {caseMissions.length > 1 && (
                   <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
                     <button
@@ -2166,12 +3287,10 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
                       onClick={() => {
                         const currIdx = caseMissions.findIndex((c) => c.id === selectedCase.id);
                         const prevIdx = (currIdx - 1 + caseMissions.length) % caseMissions.length;
-                        setSelectedCase(caseMissions[prevIdx]);
-                        setUserFlagInput("");
-                        setFlagFeedback(null);
+                        selectCaseDocket(caseMissions[prevIdx]);
                       }}
                       title="Previous Case Mission"
-                      className="h-6 w-6 flex items-center justify-center rounded text-slate-600 hover:text-[#002D62] hover:bg-white transition-colors cursor-pointer"
+                      className="h-6 w-6 flex items-center justify-center rounded text-slate-600 hover:text-[#002D62] hover:bg-white cursor-pointer"
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                     </button>
@@ -2180,41 +3299,35 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
                       onClick={() => {
                         const currIdx = caseMissions.findIndex((c) => c.id === selectedCase.id);
                         const nextIdx = (currIdx + 1) % caseMissions.length;
-                        setSelectedCase(caseMissions[nextIdx]);
-                        setUserFlagInput("");
-                        setFlagFeedback(null);
+                        selectCaseDocket(caseMissions[nextIdx]);
                       }}
                       title="Next Case Mission"
-                      className="h-6 w-6 flex items-center justify-center rounded text-slate-600 hover:text-[#002D62] hover:bg-white transition-colors cursor-pointer"
+                      className="h-6 w-6 flex items-center justify-center rounded text-slate-600 hover:text-[#002D62] hover:bg-white cursor-pointer"
                     >
                       <ChevronRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}
 
-                {/* Mission List Toggle Button */}
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setShowMissionsList((prev) => !prev)}
-                  className={`h-7 px-2.5 text-xs font-bold gap-1.5 rounded-lg cursor-pointer transition-all ${
-                    showMissionsList
-                      ? "bg-slate-100 border-slate-300 text-[#002D62] hover:bg-slate-200"
-                      : "bg-[#002D62] text-[#C5A059] hover:bg-[#001F44] border-transparent shadow-xs"
-                  }`}
-                  title={showMissionsList ? "Collapse missions list" : "Expand missions list"}
-                  aria-expanded={showMissionsList}
+                  className={`h-7 px-2.5 text-xs font-bold gap-1.5 rounded-lg cursor-pointer ${showMissionsList
+                      ? "bg-slate-100 border-slate-300 text-[#002D62]"
+                      : "bg-[#002D62] text-[#DFCA95] hover:bg-[#001F44] border-transparent"
+                    }`}
                 >
                   {showMissionsList ? (
                     <>
                       <ChevronUp className="h-3.5 w-3.5" />
-                      <span>Hide Missions</span>
+                      <span>Hide Roster</span>
                     </>
                   ) : (
                     <>
                       <ChevronDown className="h-3.5 w-3.5" />
-                      <span>Show Missions ({caseMissions.length})</span>
+                      <span>Show Roster ({caseMissions.length})</span>
                     </>
                   )}
                 </Button>
@@ -2225,7 +3338,7 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
           {/* Empty State when no faculty case missions exist */}
           {caseMissions.length === 0 || !selectedCase ? (
             <Card className="p-10 rounded-2xl bg-white border border-dashed border-slate-300 text-center space-y-3 shadow-2xs">
-              <div className="h-12 w-12 rounded-2xl bg-slate-100 text-[#002D62] flex items-center justify-center mx-auto">
+              <div className="h-12 w-12 rounded-2xl bg-[#002D62]/10 text-[#002D62] flex items-center justify-center mx-auto">
                 <Shield className="h-6 w-6" />
               </div>
               <div className="space-y-1 max-w-md mx-auto">
@@ -2233,7 +3346,7 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
                   No Case Missions Published Yet
                 </h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Your course instructor has not published any forensic case missions yet. Once faculty author a new case docket, it will appear here automatically.
+                  Once your instructor publishes a forensic terminal case mission, it will appear here automatically. In the meantime, practice core Linux commands in the Terminal Guide.
                 </p>
               </div>
               <div className="flex items-center justify-center gap-2 pt-2 flex-wrap">
@@ -2241,703 +3354,313 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
                   type="button"
                   size="sm"
                   onClick={() => setSandboxMode("cadet")}
-                  className="bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] font-bold text-xs gap-1.5 cursor-pointer"
+                  className="bg-[#002D62] hover:bg-[#001F44] text-[#DFCA95] font-bold text-xs gap-1.5 rounded-xl cursor-pointer"
                 >
                   <GraduationCap className="h-3.5 w-3.5" />
-                  <span>Practice in Linux Academy</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setSandboxMode("playground")}
-                  className="border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs gap-1.5 cursor-pointer"
-                >
-                  <TerminalIcon className="h-3.5 w-3.5" />
-                  <span>Open Forensic Playground</span>
+                  <span>Open Terminal Guide</span>
                 </Button>
               </div>
             </Card>
           ) : (
             <>
-          {/* Responsive Case Selector Tabs (Collapsible) */}
-          {showMissionsList && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 shrink-0 animate-in fade-in slide-in-from-top-1 duration-150">
-              {caseMissions.map((c) => {
-                const isSelected = selectedCase.id === c.id;
-                const isSolved = completedCases[c.id];
+              {/* Collapsible Case Selector Grid */}
+              {showMissionsList && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 shrink-0 animate-in fade-in">
+                  {caseMissions.map((c) => {
+                    const isSelected = selectedCase.id === c.id;
+                    const isSolved = Boolean(completedCases[c.id]);
 
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => {
-                      setSelectedCase(c);
-                      setUserFlagInput("");
-                      setFlagFeedback(null);
-                    }}
-                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                      isSelected
-                        ? "bg-white border-[#002D62] shadow-xs ring-2 ring-[#002D62]"
-                        : "bg-white border-slate-200 hover:border-slate-300"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-[10px] font-mono mb-0.5">
-                      <span className="text-slate-500 font-semibold truncate max-w-[90px]">
-                        {c.caseCode}
-                      </span>
-                      {isSolved ? (
-                        <span className="text-emerald-500 font-bold flex items-center gap-0.5 text-[10px]">
-                          <CheckCircle2 className="h-3 w-3" /> SOLVED
-                        </span>
-                      ) : (
-                        <span className="text-[#C5A059] font-bold">+{c.xpReward} XP</span>
-                      )}
-                    </div>
-                    <div
-                      className={`text-xs font-bold font-serif truncate ${
-                        isSelected ? "text-[#002D62]" : "text-slate-800"
-                      }`}
-                    >
-                      {c.title.split("(")[0]}
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-[9px] font-mono">
-                      <span className="text-amber-800 font-bold bg-amber-50 border border-amber-200 px-1 py-0.2 rounded flex items-center gap-0.5">
-                        <Sparkles className="h-2.5 w-2.5 text-amber-600" /> Faculty
-                      </span>
-                      <span className="text-slate-400 truncate ml-1">{c.difficulty}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Split-Screen Workspace: Case Dossier + Terminal */}
-          {(() => {
-            const stepsDone = caseSteps[selectedCase.id] || {};
-            const isCaseSolved = Boolean(completedCases[selectedCase.id]);
-            const taskList = selectedCase.tasks || [];
-            const hintList = selectedCase.hintCommands || [];
-            const completedCount = taskList.filter((_, idx) => stepsDone[idx] || isCaseSolved).length;
-            const progressPercent = taskList.length > 0 ? Math.round((completedCount / taskList.length) * 100) : 0;
-
-            // Search terminal history for any uncovered flag
-            const discoveredFlag = terminalHistory
-              .map((h) => extractFlag(h.text || ""))
-              .filter(Boolean)
-              .pop();
-
-            const dossier = (
-              <div className="space-y-3">
-                <Card className="p-4 rounded-2xl space-y-4 bg-white border-slate-200 shadow-sm">
-                  {/* Case Header */}
-                  <div>
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <Badge className="text-[10px] font-mono bg-[#002D62] text-[#C5A059] px-2 py-0.5 font-bold">
-                          {selectedCase.caseCode}
-                        </Badge>
-                        <Badge className="bg-amber-50 text-amber-900 border border-amber-300 text-[10px] font-bold flex items-center gap-1">
-                          <Sparkles className="h-3 w-3 text-amber-600" />
-                          <span>Faculty Mission</span>
-                        </Badge>
-                        <Badge variant="outline" className="text-amber-700 bg-amber-50/60 border-amber-200 text-[10px] font-bold font-mono">
-                          +{selectedCase.xpReward} XP
-                        </Badge>
-                      </div>
-
-                      <span className="text-[11px] font-mono font-bold text-slate-500">
-                        {selectedCase.difficulty}
-                      </span>
-                    </div>
-
-                    <h3 className="text-base font-bold font-serif mt-2 text-[#002D62] leading-snug">
-                      {selectedCase.title}
-                    </h3>
-
-                    {/* Law / Statute Pill */}
-                    {selectedCase.statute && (
-                      <div className="mt-2 p-2 rounded-lg bg-blue-50/70 border border-blue-200/60 flex items-start gap-2 text-[11px] text-blue-950">
-                        <Scale className="h-3.5 w-3.5 text-[#002D62] shrink-0 mt-0.5" />
-                        <div>
-                          <strong className="text-[#002D62] font-semibold">Philippine Legal Basis:</strong>{" "}
-                          <span className="text-slate-700">{selectedCase.statute}</span>
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => selectCaseDocket(c)}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${isSelected
+                            ? "bg-white border-[#002D62] shadow-xs ring-2 ring-[#002D62]"
+                            : "bg-white border-slate-200 hover:border-slate-300"
+                          }`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono mb-0.5">
+                          <span className="text-slate-500 font-semibold truncate max-w-[90px]">
+                            {c.caseCode}
+                          </span>
+                          {isSolved ? (
+                            <span className="text-emerald-600 font-bold flex items-center gap-0.5 text-[10px]">
+                              <CheckCircle2 className="h-3 w-3" /> SOLVED
+                            </span>
+                          ) : (
+                            <span className="text-[#C5A059] font-bold">+{c.xpReward} XP</span>
+                          )}
                         </div>
-                      </div>
-                    )}
+                        <div className={`text-xs font-bold font-serif truncate ${isSelected ? "text-[#002D62]" : "text-slate-800"}`}>
+                          {c.title.split("(")[0]}
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[9px] font-mono">
+                          <span className="text-amber-800 font-bold bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded flex items-center gap-0.5">
+                            <Sparkles className="h-2.5 w-2.5 text-amber-600" /> Faculty
+                          </span>
+                          <span className="text-slate-400 truncate ml-1">{c.difficulty}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-                    {/* Case Briefing Box */}
-                    <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
-                      <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
-                        Incident Briefing
-                      </div>
-                      <p className="leading-relaxed text-slate-700">
-                        {selectedCase.scenario}
-                      </p>
-                    </div>
-                  </div>
+              {/* Split-Screen Case Dossier + Unassisted Real Terminal */}
+              {(() => {
+                const stepsDone = caseSteps[selectedCase.id] || {};
+                const isCaseSolved = Boolean(completedCases[selectedCase.id]);
+                const taskList = selectedCase.tasks || [];
+                const completedCount = taskList.filter((_, idx) => stepsDone[idx] || isCaseSolved).length;
+                const progressPercent = taskList.length > 0 ? Math.round((completedCount / taskList.length) * 100) : 0;
 
-                  {/* Investigation Checklist with 1-Click Run Buttons */}
-                  <div className="space-y-2 border-t pt-3 border-slate-100">
-                    <div className="flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-bold text-[#002D62] font-serif">Investigation Steps</span>
-                        <span className="text-slate-400 ml-1 text-[11px]">
-                          ({completedCount}/{taskList.length} done)
+                const dossier = (
+                  <Card className="p-4 sm:p-5 rounded-2xl space-y-4 bg-white border-slate-200 shadow-2xs">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge className="text-[10px] font-mono bg-[#002D62] text-[#DFCA95] px-2 py-0.5 font-bold">
+                            {selectedCase.caseCode}
+                          </Badge>
+                          <Badge variant="outline" className="text-amber-700 bg-amber-50/60 border-amber-200 text-[10px] font-bold font-mono">
+                            +{selectedCase.xpReward} XP
+                          </Badge>
+                        </div>
+                        <span className="text-[11px] font-mono font-bold text-slate-500">
+                          {selectedCase.difficulty}
                         </span>
                       </div>
-                      <span className="text-[10px] font-mono font-bold text-[#002D62]">
-                        {progressPercent}%
-                      </span>
+
+                      <h3 className="text-base font-bold font-serif mt-2 text-[#002D62] leading-snug">
+                        {selectedCase.title}
+                      </h3>
+
+                      {selectedCase.statute && (
+                        <div className="mt-2 p-2.5 rounded-xl bg-blue-50/70 border border-blue-200/60 flex items-start gap-2 text-[11px] text-blue-950">
+                          <Scale className="h-3.5 w-3.5 text-[#002D62] shrink-0 mt-0.5" />
+                          <div>
+                            <strong className="text-[#002D62] font-semibold">Philippine Legal Basis:</strong>{" "}
+                            <span className="text-slate-700">{selectedCase.statute}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="mt-2.5 p-3 rounded-xl bg-[#FAFBFD] border border-slate-200 text-xs text-slate-700 space-y-1">
+                        <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                          Incident Briefing
+                        </div>
+                        <p className="leading-relaxed text-slate-700">{selectedCase.scenario}</p>
+                      </div>
                     </div>
 
-                    {/* Mini Progress Bar */}
-                    <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-500 transition-all duration-300"
-                        style={{ width: `${progressPercent}%` }}
-                      />
-                    </div>
+                    {/* Unassisted Investigation Objectives (no command spoilers or explanations) */}
+                    <div className="space-y-2 border-t pt-3 border-slate-100">
+                      <div className="flex items-center justify-between text-xs">
+                        <div>
+                          <span className="font-bold text-[#002D62] font-serif">Investigation Objectives</span>
+                          <span className="text-slate-400 ml-1 text-[11px]">
+                            ({completedCount}/{taskList.length})
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono font-bold text-[#002D62]">{progressPercent}%</span>
+                      </div>
 
-                    <div className="space-y-2 pt-1">
-                      {taskList.map((task, idx) => {
-                        const hintCmd = hintList[idx];
-                        const isDone = Boolean(stepsDone[idx] || isCaseSolved);
-                        const explanation = hintCmd ? explainCommand(hintCmd) : "";
+                      <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-500 transition-all duration-300"
+                          style={{ width: `${progressPercent}%` }}
+                        />
+                      </div>
 
-                        return (
-                          <div
-                            key={task.id || idx}
-                            className={`p-2.5 rounded-xl border transition-all text-xs space-y-2 ${
-                              isDone
-                                ? "bg-emerald-50/50 border-emerald-200/80"
-                                : "bg-white border-slate-200 hover:border-slate-300"
-                            }`}
-                          >
-                            <div className="flex items-start gap-2">
-                              <span
-                                className={`h-5 w-5 rounded-full font-mono font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5 ${
-                                  isDone
-                                    ? "bg-emerald-600 text-white"
-                                    : "bg-slate-100 text-slate-700 border border-slate-200"
+                      <div className="space-y-1.5 pt-1">
+                        {taskList.map((task, idx) => {
+                          const isDone = Boolean(stepsDone[idx] || isCaseSolved);
+
+                          return (
+                            <div
+                              key={task.id || idx}
+                              className={`p-2.5 rounded-xl border transition-all text-xs flex items-start gap-2.5 ${isDone
+                                  ? "bg-emerald-50/50 border-emerald-200/80"
+                                  : "bg-[#FAFBFD] border-slate-200"
                                 }`}
+                            >
+                              <span
+                                className={`h-5 w-5 rounded-full font-mono font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5 ${isDone
+                                    ? "bg-emerald-600 text-white"
+                                    : "bg-white text-slate-700 border border-slate-200"
+                                  }`}
                               >
                                 {isDone ? <Check className="h-3 w-3 stroke-[3]" /> : idx + 1}
                               </span>
-                              <div className="flex-1 min-w-0">
-                                <span className={`leading-snug block ${isDone ? "text-emerald-950 font-medium" : "text-slate-800"}`}>
-                                  {task.label}
-                                </span>
-                                {explanation && (
-                                  <span className="flex items-start gap-1 text-[10.5px] text-slate-500 mt-1 leading-snug">
-                                    <Lightbulb className="h-3 w-3 text-amber-500 shrink-0 mt-0.5" />
-                                    <span>
-                                      <strong className="text-slate-700">Tool purpose:</strong> {explanation}
-                                    </span>
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Action Row */}
-                            {hintCmd && (
-                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                                <code className="font-mono text-[10.5px] text-slate-600 truncate bg-slate-50 px-2 py-0.5 rounded border border-slate-200 max-w-[180px] sm:max-w-[220px]" title={hintCmd}>
-                                  $ {hintCmd}
-                                </code>
-
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <Button
-                                    size="sm"
-                                    type="button"
-                                    onClick={() => runCaseCommand(hintCmd)}
-                                    className="h-7 px-2.5 rounded-lg text-xs font-bold gap-1 bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] shadow-2xs cursor-pointer"
-                                    title="Run this command in the terminal"
-                                  >
-                                    <Play className="h-3 w-3 fill-current" />
-                                    <span>Run</span>
-                                  </Button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCommandInput(hintCmd);
-                                      inputRef.current?.focus();
-                                    }}
-                                    className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-                                    title="Copy command to input box"
-                                  >
-                                    <Copy className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Flag Verification Box */}
-                  <div className="space-y-2 border-t pt-3 border-slate-100">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold font-serif text-[#002D62]">
-                        Case Proof & Secret Key
-                      </span>
-                      {selectedCase.badgeName && (
-                        <span className="text-[10px] font-mono text-slate-400">
-                          Reward: {selectedCase.badgeName}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Solved celebration state */}
-                    {isCaseSolved ? (
-                      <div className="p-3.5 rounded-xl bg-gradient-to-r from-emerald-500/15 via-emerald-500/10 to-teal-500/10 border border-emerald-300 text-emerald-950 text-xs space-y-2 animate-in fade-in">
-                        <div className="flex items-center gap-2 font-bold text-emerald-800">
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                          <span>Case Solved Successfully!</span>
-                          <span className="ml-auto font-mono text-[10px] bg-emerald-100 px-2 py-0.5 rounded text-emerald-800 border border-emerald-200">
-                            +{selectedCase.xpReward} XP
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-emerald-900 leading-relaxed">
-                          You uncovered the evidence and earned <strong>+{selectedCase.xpReward} XP</strong> and the <strong>&apos;{selectedCase.badgeName}&apos;</strong> badge.
-                        </p>
-                        {(() => {
-                          const currIdx = caseMissions.findIndex((c) => c.id === selectedCase.id);
-                          const nextCase =
-                            caseMissions.find((c, i) => i > currIdx && !completedCases[c.id]) ||
-                            caseMissions.find((c) => !completedCases[c.id]) ||
-                            caseMissions[(currIdx + 1) % caseMissions.length];
-                          if (nextCase && nextCase.id !== selectedCase.id) {
-                            return (
-                              <Button
-                                size="sm"
-                                type="button"
-                                onClick={() => {
-                                  setSelectedCase(nextCase);
-                                  setTerminalHistory([]);
-                                  setFlagFeedback(null);
-                                  setUserFlagInput("");
-                                }}
-                                className="w-full h-8 mt-1 rounded-lg bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
-                              >
-                                <span>Continue to Next Case: {nextCase.caseCode} &mdash; {nextCase.title.split(":")[0]}</span>
-                                <ArrowRight className="h-3.5 w-3.5" />
-                              </Button>
-                            );
-                          }
-                          return null;
-                        })()}
-                      </div>
-                    ) : (
-                      <>
-                        {/* Auto-fill banner if flag was found in terminal output */}
-                        {discoveredFlag && (
-                          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-2 animate-in fade-in">
-                            <div className="flex items-center justify-between gap-1.5 min-w-0">
-                              <span className="flex items-center gap-1.5 font-bold text-amber-950 truncate">
-                                <Sparkles className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                                <span>Evidence Key Found:</span>
+                              <span className={`leading-snug flex-1 min-w-0 ${isDone ? "text-emerald-950 font-medium" : "text-slate-800"}`}>
+                                {task.label}
                               </span>
-                              <code className="font-mono text-[11px] font-bold text-[#002D62] bg-white px-2 py-0.5 rounded border border-amber-200 truncate max-w-[200px]">
-                                {discoveredFlag}
-                              </code>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => setUserFlagInput(discoveredFlag)}
-                                variant="outline"
-                                className="flex-1 h-7 text-[11px] font-semibold border-amber-300 bg-white hover:bg-amber-100 text-amber-900 rounded-lg cursor-pointer"
-                              >
-                                Auto-Fill Input
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => {
-                                  setUserFlagInput(discoveredFlag);
-                                  if (normalizeAnswer(discoveredFlag) === normalizeAnswer(selectedCase.flagSolution)) {
-                                    const already = completedCases[selectedCase.id];
-                                    handleSuccessFlag(selectedCase);
-                                    setFlagFeedback({
-                                      success: true,
-                                      message: already
-                                        ? "Correct! You already solved this case — no extra XP this time."
-                                        : `Case solved! You earned +${selectedCase.xpReward} XP and unlocked '${selectedCase.badgeName}' badge.`
-                                    });
-                                  } else {
-                                    setFlagFeedback({
-                                      success: false,
-                                      message: "The answer code doesn't match the required solution for this case yet. Check the terminal results and try again."
-                                    });
-                                  }
-                                }}
-                                className="flex-1 h-7 text-[11px] font-bold bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] rounded-lg cursor-pointer shadow-2xs"
-                              >
-                                Submit Proof &rarr;
-                              </Button>
-                            </div>
-                          </div>
-                        )}
+                          );
+                        })}
+                      </div>
+                    </div>
 
+                    {/* Flag Submission Box (manual entry — no auto-extracted spoiler banner) */}
+                    <div className="space-y-2 border-t pt-3 border-slate-100">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold font-serif text-[#002D62]">
+                          Case Proof &amp; Evidence Flag
+                        </span>
+                        {selectedCase.badgeName && (
+                          <span className="text-[10px] font-mono text-slate-400">
+                            Badge: {selectedCase.badgeName}
+                          </span>
+                        )}
+                      </div>
+
+                      {isCaseSolved ? (
+                        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs space-y-2">
+                          <div className="flex items-center gap-2 font-bold text-emerald-800">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                            <span>Case Solved Successfully!</span>
+                            <span className="ml-auto font-mono text-[10px] bg-white px-2 py-0.5 rounded-full text-emerald-800 border border-emerald-200">
+                              +{selectedCase.xpReward} XP
+                            </span>
+                          </div>
+                          {(() => {
+                            const currIdx = caseMissions.findIndex((c) => c.id === selectedCase.id);
+                            const nextCase =
+                              caseMissions.find((c, i) => i > currIdx && !completedCases[c.id]) ||
+                              caseMissions.find((c) => !completedCases[c.id]) ||
+                              caseMissions[(currIdx + 1) % caseMissions.length];
+                            if (nextCase && nextCase.id !== selectedCase.id) {
+                              return (
+                                <Button
+                                  size="sm"
+                                  type="button"
+                                  onClick={() => selectCaseDocket(nextCase)}
+                                  className="w-full h-8 rounded-xl bg-[#002D62] hover:bg-[#001F44] text-[#DFCA95] font-bold text-xs cursor-pointer"
+                                >
+                                  Next Case: {nextCase.caseCode} <ArrowRight className="h-3.5 w-3.5 ml-1" />
+                                </Button>
+                              );
+                            }
+                            return null;
+                          })()}
+                        </div>
+                      ) : (
                         <form onSubmit={handleFlagSubmitDirect} className="space-y-1.5">
                           <input
                             type="text"
                             value={userFlagInput}
                             onChange={(e) => setUserFlagInput(e.target.value)}
-                            placeholder={selectedCase.flagHint || "FLAG{...}"}
+                            placeholder="FLAG{...}"
                             className="w-full text-xs font-mono p-2.5 rounded-xl border focus:outline-none bg-slate-50 border-slate-300 text-slate-800 focus:bg-white focus:ring-2 focus:ring-[#002D62]"
                           />
                           <Button
                             type="submit"
-                            className="w-full h-8 text-xs font-bold rounded-xl shadow-2xs bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] cursor-pointer"
+                            className="w-full h-8 text-xs font-bold rounded-xl bg-[#002D62] hover:bg-[#001F44] text-[#DFCA95] cursor-pointer"
                           >
-                            Verify & Submit Proof &rarr;
+                            Verify &amp; Submit Proof &rarr;
                           </Button>
                         </form>
-                      </>
-                    )}
+                      )}
 
-                    {flagFeedback && (
-                      <div
-                        className={`p-2.5 rounded-xl text-xs border animate-in fade-in ${
-                          flagFeedback.success
-                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                            : "bg-red-50 border-red-200 text-red-800"
-                        }`}
-                      >
-                        {flagFeedback.message}
+                      {flagFeedback && (
+                        <div
+                          className={`p-2.5 rounded-xl text-xs border ${flagFeedback.success
+                              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                              : "bg-rose-50 border-rose-200 text-rose-800"
+                            }`}
+                        >
+                          {flagFeedback.message}
+                        </div>
+                      )}
+                    </div>
+                  </Card>
+                );
+
+                const terminal = (
+                  <KaliTerminalWindow
+                    rawMode
+                    title={`${caseUser}@fsuu-forensics: /evidence/${selectedCase.id}`}
+                    path={`/evidence/${selectedCase.id}`}
+                    user={caseUser}
+                    history={terminalHistory}
+                    inputValue={commandInput}
+                    onInputChange={(val) => {
+                      setCommandInput(val);
+                      lastCaseTabRef.current = { caseId: null, value: null };
+                    }}
+                    onKeyDown={handleCaseKeyDown}
+                    onSubmit={handleCaseCommandSubmit}
+                    onTabComplete={handleCaseTabComplete}
+                    onInterrupt={handleCaseInterrupt}
+                    onClearLine={() => setCommandInput("")}
+                    viewportRef={terminalViewportRef}
+                    inputRef={inputRef}
+                    minHeight="580px"
+                    height="640px"
+                    onClear={() => setTerminalHistory([])}
+                    onReset={() => selectCaseDocket(selectedCase)}
+                    onCopyLogs={() => {
+                      const text = terminalHistory
+                        .map((l) => {
+                          if (l.type === "prompt") {
+                            const sym = l.user === "root" ? "#" : "$";
+                            return `${l.user || "investigator"}@fsuu-forensics:${l.path || `/evidence/${selectedCase.id}`}${sym} ${l.command || ""}${l.interrupted ? "^C" : ""}`;
+                          }
+                          if (l.type === "completions") return (l.items || []).join("  ");
+                          return l.text || "";
+                        })
+                        .join("\n");
+                      navigator.clipboard?.writeText(text);
+                    }}
+                    nanoSession={caseNanoSession}
+                    onNanoSave={(fileName, nextContent) => {
+                      setCaseNotesFiles((prev) => ({
+                        ...prev,
+                        [selectedCase.id]: {
+                          ...(prev[selectedCase.id] || {}),
+                          [fileName]: nextContent
+                        }
+                      }));
+                    }}
+                    onNanoExit={() => setCaseNanoSession(null)}
+                    isFullScreen={isFullScreen}
+                    setIsFullScreen={setIsFullScreen}
+                    sessionCode={sessionCode}
+                  />
+                );
+
+                if (cliPosition === "left") {
+                  return (
+                    <div className={`grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch ${isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""}`}>
+                      <div className="lg:col-span-7 xl:col-span-8 h-full min-h-0">{terminal}</div>
+                      <div className={`lg:col-span-5 xl:col-span-4 h-full ${isFullScreen ? "overflow-y-auto pr-1" : ""}`}>
+                        {dossier}
                       </div>
-                    )}
+                    </div>
+                  );
+                }
+
+                if (cliPosition === "stacked" && !isFullScreen) {
+                  return (
+                    <div className="space-y-3">
+                      {dossier}
+                      {terminal}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className={`grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch ${isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""}`}>
+                    <div className={`lg:col-span-5 xl:col-span-4 h-full ${isFullScreen ? "overflow-y-auto pr-1" : ""}`}>
+                      {dossier}
+                    </div>
+                    <div className="lg:col-span-7 xl:col-span-8 h-full min-h-0">{terminal}</div>
                   </div>
-                </Card>
-              </div>
-            );
-
-            const terminal = (
-              <KaliTerminalWindow
-                title={`investigator@kali: /evidence/${selectedCase.id}`}
-                path={`/evidence/${selectedCase.id}`}
-                history={terminalHistory}
-                inputValue={commandInput}
-                onInputChange={setCommandInput}
-                onKeyDown={handleCaseKeyDown}
-                onSubmit={handleCaseCommandSubmit}
-                viewportRef={terminalViewportRef}
-                inputRef={inputRef}
-                minHeight="600px"
-                height="640px"
-                onClear={() => setTerminalHistory([])}
-                onReset={() => {
-                  setTerminalHistory([]);
-                  setFlagFeedback(null);
-                }}
-                onCopyLogs={() => {
-                  const text = terminalHistory.map((l) => l.text || l.command || "").join("\n");
-                  navigator.clipboard?.writeText(text);
-                }}
-                onRunCommand={(cmd) => {
-                  setCommandInput(cmd);
-                  inputRef.current?.focus();
-                }}
-                isFullScreen={isFullScreen}
-                setIsFullScreen={setIsFullScreen}
-                sessionCode={sessionCode}
-              />
-            );
-
-            if (cliPosition === "left") {
-              return (
-                <div
-                  className={`grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch ${
-                    isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""
-                  }`}
-                >
-                  <div className="lg:col-span-8 h-full min-h-0">{terminal}</div>
-                  <div
-                    className={`lg:col-span-4 h-full ${
-                      isFullScreen ? "overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300" : ""
-                    }`}
-                  >
-                    {dossier}
-                  </div>
-                </div>
-              );
-            }
-
-            if (cliPosition === "stacked" && !isFullScreen) {
-              return (
-                <div className="space-y-3">
-                  {dossier}
-                  {terminal}
-                </div>
-              );
-            }
-
-            // Default: cliPosition === "right" or in fullscreen (Dossier Left, Terminal Right)
-            return (
-              <div
-                className={`grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch ${
-                  isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""
-                }`}
-              >
-                <div
-                  className={`lg:col-span-4 h-full ${
-                    isFullScreen ? "overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300" : ""
-                  }`}
-                >
-                  {dossier}
-                </div>
-                <div className="lg:col-span-8 h-full min-h-0">{terminal}</div>
-              </div>
-            );
-          })()}
+                );
+              })()}
             </>
           )}
-        </div>
-      )}
-
-      {/* =========================================================================
-          VIEW B: OPEN FORENSIC PLAYGROUND TERMINAL (MINIMAL & EASY TO USE)
-         ========================================================================= */}
-      {sandboxMode === "playground" && (
-        <div className={`space-y-2.5 ${isFullScreen ? "flex-1 min-h-0 flex flex-col overflow-hidden" : ""}`}>
-          {/* Horizontal Quick-Click Command Pills */}
-          <div className="p-2 rounded-xl border flex items-center gap-1.5 overflow-x-auto text-[11px] shrink-0 transition-all bg-white border-slate-200 shadow-2xs">
-            <span className="font-mono text-[10px] shrink-0 font-bold ml-1 text-slate-400">
-              Quick Run:
-            </span>
-            {TOP_QUICK_PILLS.map((pill, i) => (
-              <button
-                key={i}
-                onClick={() => runDirectPlaygroundCmd(pill.cmd)}
-                className="font-mono text-[10px] px-2.5 py-1 rounded-lg border transition-colors shrink-0 bg-slate-50 hover:bg-[#002D62] text-slate-700 hover:text-white border-slate-200"
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Main 2-Column Playground Layout */}
-          {(() => {
-            const evidencePanel = (
-              <div className="space-y-2.5">
-                {/* Evidence Drawer Card */}
-                <Card className="p-3 rounded-xl space-y-2.5 transition-all bg-white border-slate-200 shadow-2xs">
-                  <div className="flex items-center justify-between border-b pb-1.5 border-slate-100">
-                    <div className="flex items-center gap-1.5">
-                      <Folder className="h-3.5 w-3.5 text-[#C5A059]" />
-                      <span className="text-xs font-bold font-serif text-[#002D62]">
-                        Mounted Evidence
-                      </span>
-                    </div>
-                    <span className="text-[10px] font-mono text-cyan-600 font-bold">/evidence</span>
-                  </div>
-
-                  {/* Clean List of 5 Files */}
-                  <div className="space-y-1">
-                    {CORE_EVIDENCE_FILES.map((file) => {
-                      const isSelected = selectedEvidenceFile.path === file.path;
-                      return (
-                        <div
-                          key={file.path}
-                          onClick={() => setSelectedEvidenceFile(file)}
-                          className={`p-2 rounded-lg border cursor-pointer transition-all ${
-                            isSelected
-                              ? "bg-slate-900 border-slate-900 text-white shadow-xs"
-                              : "bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-800"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
-                              {getEvidenceFileIcon(file.name, "h-3.5 w-3.5 shrink-0")}
-                              <span>{file.name}</span>
-                            </span>
-                            <span className={`text-[9px] font-mono px-1.5 py-0.2 rounded border ${file.tagColor}`}>
-                              {file.size}
-                            </span>
-                          </div>
-                          <p
-                            className={`text-[10px] mt-0.5 leading-tight truncate ${
-                              isSelected ? "text-slate-300" : "text-slate-500"
-                            }`}
-                          >
-                            {file.desc}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Instant Action Pills for Selected File */}
-                  {selectedEvidenceFile && (
-                    <div className="pt-1 border-t flex items-center gap-1.5 flex-wrap border-slate-100">
-                      <span className="text-[10px] text-slate-400 font-mono">Run on file:</span>
-                      <Button
-                        size="sm"
-                        onClick={() => runDirectPlaygroundCmd(`cat ${selectedEvidenceFile.path}`)}
-                        className="h-6 text-[10px] px-2 py-0 font-mono bg-[#002D62] hover:bg-[#001F44] text-white"
-                      >
-                        cat
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => runDirectPlaygroundCmd(`sha256sum ${selectedEvidenceFile.path}`)}
-                        className="h-6 text-[10px] px-2 py-0 font-mono bg-slate-800 hover:bg-black text-[#C5A059]"
-                      >
-                        sha256
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => runDirectPlaygroundCmd(`file ${selectedEvidenceFile.path}`)}
-                        className="h-6 text-[10px] px-2 py-0 font-mono bg-slate-200 hover:bg-slate-300 text-slate-800"
-                      >
-                        file
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => runDirectPlaygroundCmd(`strings ${selectedEvidenceFile.path}`)}
-                        className="h-6 text-[10px] px-2 py-0 font-mono bg-slate-200 hover:bg-slate-300 text-slate-800"
-                      >
-                        strings
-                      </Button>
-                    </div>
-                  )}
-                </Card>
-
-                {/* Categorized Tools Card */}
-                <Card className="p-3 rounded-xl space-y-2 transition-all bg-white border-slate-200 shadow-2xs">
-                  <div className="flex items-center justify-between border-b pb-1.5 border-slate-100">
-                    <span className="text-xs font-bold font-serif text-[#002D62]">
-                      Quick Toolset
-                    </span>
-                    <span className="text-[10px] text-cyan-600 font-mono font-bold">1-Click</span>
-                  </div>
-
-                  {/* Category Selector Tabs */}
-                  <div className="flex items-center gap-1 p-0.5 rounded-lg text-[10px] bg-slate-100 border border-slate-200">
-                    {[
-                      { key: "memory", label: "Memory", icon: Cpu },
-                      { key: "network", label: "Network", icon: Layers },
-                      { key: "registry", label: "Registry", icon: HardDrive },
-                      { key: "laws", label: "Statutes", icon: Scale }
-                    ].map(({ key, label, icon: Icon }) => (
-                      <button
-                        key={key}
-                        onClick={() => setActiveToolTab(key)}
-                        className={`flex-1 py-1 px-1.5 rounded flex items-center justify-center gap-1 text-center font-medium transition-colors ${
-                          activeToolTab === key
-                            ? "bg-white text-[#002D62] font-bold shadow-2xs"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        <Icon className={`h-3 w-3 shrink-0 ${activeToolTab === key ? "text-[#002D62]" : "text-slate-400"}`} />
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Tools in Active Category */}
-                  <div className="space-y-1">
-                    {QUICK_TOOL_CATEGORIES[activeToolTab]?.tools.map((tool, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => runDirectPlaygroundCmd(tool.cmd)}
-                        className="w-full text-left p-1.5 rounded-lg border flex items-center justify-between transition-colors group bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800"
-                      >
-                        <div>
-                          <div className="text-[11px] font-bold font-mono group-hover:underline text-[#002D62]">
-                            {tool.label}
-                          </div>
-                          <div className="text-[9px] text-slate-500">
-                            {tool.hint}
-                          </div>
-                        </div>
-                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold text-[#C5A059] bg-[#002D62]">
-                          Run &crarr;
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </Card>
-              </div>
-            );
-
-            const terminalPanel = (
-              <KaliTerminalWindow
-                title={`investigator@kali: ${formatPromptPath(currentPath)}`}
-                path={formatPromptPath(currentPath)}
-                history={playgroundHistory}
-                inputValue={playgroundInput}
-                onInputChange={setPlaygroundInput}
-                onKeyDown={handlePlaygroundKeyDown}
-                onSubmit={handlePlaygroundSubmit}
-                viewportRef={playgroundViewportRef}
-                inputRef={playgroundInputRef}
-                minHeight="600px"
-                height="640px"
-                onClear={() => setPlaygroundHistory([])}
-                onReset={() => {
-                  setVfs(INITIAL_VFS);
-                  setPlaygroundHistory([]);
-                }}
-                onCopyLogs={handleCopyPlaygroundLogs}
-                onRunCommand={(cmd) => runDirectPlaygroundCmd(cmd)}
-                isFullScreen={isFullScreen}
-                setIsFullScreen={setIsFullScreen}
-                sessionCode={sessionCode}
-              />
-            );
-
-            if (cliPosition === "left") {
-              return (
-                <div
-                  className={`grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch ${
-                    isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""
-                  }`}
-                >
-                  <div className="lg:col-span-8 h-full min-h-0">{terminalPanel}</div>
-                  <div
-                    className={`lg:col-span-4 h-full ${
-                      isFullScreen ? "overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300" : ""
-                    }`}
-                  >
-                    {evidencePanel}
-                  </div>
-                </div>
-              );
-            }
-
-            if (cliPosition === "stacked" && !isFullScreen) {
-              return (
-                <div className="space-y-3">
-                  {evidencePanel}
-                  {terminalPanel}
-                </div>
-              );
-            }
-
-            // Default: cliPosition === "right" or in fullscreen (Evidence Left, Terminal Right)
-            return (
-              <div
-                className={`grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch ${
-                  isFullScreen ? "flex-1 min-h-0 overflow-hidden" : ""
-                }`}
-              >
-                <div
-                  className={`lg:col-span-4 h-full ${
-                    isFullScreen ? "overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300" : ""
-                  }`}
-                >
-                  {evidencePanel}
-                </div>
-                <div className="lg:col-span-8 h-full min-h-0">{terminalPanel}</div>
-              </div>
-            );
-          })()}
         </div>
       )}
     </div>

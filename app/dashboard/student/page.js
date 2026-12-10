@@ -612,12 +612,12 @@ export default function StudentDashboard() {
       }
     },
     {
-      id: "tool-terminal-sandbox",
-      title: "Forensic SIFT Terminal Sandbox",
+      id: "tool-case-missions",
+      title: "Forensic Case Missions",
       category: "labs",
       categoryLabel: "Terminal CLI",
-      description: "Interactive command-line sandbox for executing triage commands, string searches, volatile memory inspections, and hash validation.",
-      keywords: "terminal sandbox cli sift commands bash linux triage grep strings sha256sum",
+      description: "Investigate faculty-published cybercrime cases inside an unassisted forensic Linux terminal.",
+      keywords: "case missions terminal cli ctf commands bash zsh linux triage grep strings sha256sum",
       icon: Terminal,
       action: () => {
         setNavSection("terminal-playground");
@@ -628,8 +628,8 @@ export default function StudentDashboard() {
       title: "Assessments & Quizzes",
       category: "academics",
       categoryLabel: "Evaluations",
-      description: "Complete timed quizzes, identification drills, matching exercises, and situational analyses for CDI 409 lessons.",
-      keywords: "assessments quizzes multiple choice true false identification matching situational analysis grades",
+      description: "Complete timed quizzes, identification drills, matching exercises, and Present Case activities for CDI 409 lessons.",
+      keywords: "assessments quizzes multiple choice true false identification matching present case situational grades",
       icon: ClipboardCheck,
       action: () => {
         setNavSection("assessments");
@@ -1725,11 +1725,9 @@ export default function StudentDashboard() {
                 );
               })()}
 
-              {/* SECTION: FORENSIC TERMINAL SANDBOX (SIMULATIONS + GUIDE + MISSIONS + PLAYGROUND) */}
+              {/* SECTION: FORENSIC TERMINAL SANDBOX (GUIDE + MISSIONS + PLAYGROUND) */}
               {navSection === "forensic-sandbox" && (
                 <ForensicTerminalSandbox
-                  userId={studentAssessmentUserId}
-                  studentName={userProfile.name || "Criminology Student"}
                   onAwardXP={handleAwardSandboxXP}
                   onAwardBadge={(badgeName) => {
                     setPracticumNotice(`🎉 Forensic Badge Unlocked: ${badgeName}!`);
@@ -1738,12 +1736,10 @@ export default function StudentDashboard() {
                 />
               )}
 
-              {/* SECTION: IN-BROWSER FORENSIC PLAYGROUND (OPEN SIFT TERMINAL) */}
+              {/* SECTION: FORENSIC CASE MISSIONS DIRECT SHORTCUT */}
               {navSection === "terminal-playground" && (
                 <ForensicTerminalSandbox
-                  defaultTab="playground"
-                  userId={studentAssessmentUserId}
-                  studentName={userProfile.name || "Criminology Student"}
+                  defaultTab="missions"
                   onAwardXP={handleAwardSandboxXP}
                   onAwardBadge={(badgeName) => {
                     setPracticumNotice(`🎉 Forensic Badge Unlocked: ${badgeName}!`);

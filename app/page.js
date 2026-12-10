@@ -40,7 +40,7 @@ const PLATFORM_FEATURES = [
     icon: ClipboardCheck,
     title: "Interactive Assessments",
     description:
-      "Complete quizzes, true or false, identification, matching, and situational analysis activities with automatic grade tracking."
+      "Complete quizzes, true or false, identification, matching, and Present Case activities with automatic grade tracking."
   },
   {
     icon: Terminal,

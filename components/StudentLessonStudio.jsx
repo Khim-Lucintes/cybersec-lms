@@ -38,6 +38,11 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import LessonAssessmentActivity from "@/components/LessonAssessmentActivity";
 import {
+  TopicDiscussionRenderer,
+  hasMeaningfulDiscussion,
+  isRichHtmlContent
+} from "@/components/TopicDiscussionEditor";
+import {
   ACTIVITY_TYPES,
   getLessonAssessment,
   getPublishedActivityTypes,
@@ -646,11 +651,9 @@ export default function StudentLessonStudio({
         .map((line) => line.replace(/^[\s•\-*\d.)]+/, "").trim())
         .filter(Boolean);
       const hasObjectives = objectiveLines.length > 0;
-      const discussionBlocks = (les.reading_content || "")
-        .split(/\n+/)
-        .map((line) => line.trim())
-        .filter(Boolean);
-      const hasDiscussion = discussionBlocks.length > 0;
+      const hasDiscussion = hasMeaningfulDiscussion(les.reading_content || "");
+      const hasRichOrIllustratedDiscussion =
+        /<img\b/i.test(les.reading_content || "") || isRichHtmlContent(les.reading_content || "");
 
       return (
         <div className="space-y-4">
@@ -695,7 +698,9 @@ export default function StudentLessonStudio({
             {(hasObjectives || hasDiscussion) && (
               <div
                 className={`pt-5 border-t border-slate-100 grid grid-cols-1 ${
-                  hasObjectives && hasDiscussion ? "md:grid-cols-2 gap-8" : ""
+                  hasObjectives && hasDiscussion && !hasRichOrIllustratedDiscussion
+                    ? "md:grid-cols-2 gap-8"
+                    : "gap-6"
                 }`}
               >
                 {hasObjectives && (
@@ -718,23 +723,15 @@ export default function StudentLessonStudio({
                 {hasDiscussion && (
                   <div
                     className={`space-y-3 ${
-                      hasObjectives ? "md:border-l md:border-slate-100 md:pl-8" : ""
+                      hasObjectives && !hasRichOrIllustratedDiscussion
+                        ? "md:border-l md:border-slate-100 md:pl-8"
+                        : hasObjectives
+                        ? "pt-5 border-t border-slate-100"
+                        : ""
                     }`}
                   >
                     <h3 className="text-sm font-bold text-[#002D62]">Discussion of the Topic</h3>
-                    <div
-                      className={`text-sm sm:text-[15px] text-slate-700 leading-relaxed ${
-                        !hasObjectives && discussionBlocks.length > 3
-                          ? "md:columns-2 md:gap-8 space-y-2.5"
-                          : "space-y-2.5"
-                      }`}
-                    >
-                      {discussionBlocks.map((block, idx) => (
-                        <p key={idx} className="break-inside-avoid">
-                          {block}
-                        </p>
-                      ))}
-                    </div>
+                    <TopicDiscussionRenderer content={les.reading_content || ""} />
                   </div>
                 )}
               </div>

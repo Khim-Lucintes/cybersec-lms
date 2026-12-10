@@ -365,7 +365,7 @@ export default function LessonAssessmentActivity({
     if (timedOut) setTimedOutTypeMap((prev) => ({ ...prev, situational: true }));
     await persistAttempt({
       activityType: "situational",
-      label: "Short Situational Analysis",
+      label: "Present Case",
       answers: sitAnswers,
       score: coveredTotal,
       maxScore: Math.max(totalConcepts, 1),

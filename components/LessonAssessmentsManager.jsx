@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   HelpCircle,
   BarChart2,
@@ -39,6 +39,7 @@ import {
 import { supabase } from "@/lib/supabaseClient";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import TopicDiscussionEditor from "@/components/TopicDiscussionEditor";
 import {
   ACTIVITY_TYPES,
   ALL_ACTIVITY_TYPE_IDS,
@@ -254,6 +255,8 @@ export default function LessonAssessmentsManager({
   // Direct Chapter & Lesson Creation / Edit Modals + Bulk Selection
   const [chapterModal, setChapterModal] = useState(null); // null | { id: null | string, title: string }
   const [lessonModal, setLessonModal] = useState(null); // null | { id, section_id, title, description, video_url, is_locked, is_hidden }
+  const [lessonModalError, setLessonModalError] = useState(null);
+  const discussionGetterRef = useRef(null);
   const [isSavingCourseItem, setIsSavingCourseItem] = useState(false);
   const [selectedLessonIds, setSelectedLessonIds] = useState([]);
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
@@ -366,6 +369,7 @@ export default function LessonAssessmentsManager({
         (getParentLessonId(l) || "") === (defaultParentLessonId || "")
     );
     const nextOrder = siblings.length + 1;
+    setLessonModalError(null);
     setLessonModal({
       id: null,
       section_id: targetSec,
@@ -382,6 +386,7 @@ export default function LessonAssessmentsManager({
   };
 
   const openEditLessonModal = (les) => {
+    setLessonModalError(null);
     setLessonModal({
       id: les.id,
       section_id: les.section_id,
@@ -398,10 +403,16 @@ export default function LessonAssessmentsManager({
   };
 
   const handleSaveLesson = async (addAnother = false) => {
-    if (!lessonModal?.title?.trim() || !lessonModal?.section_id) {
-      flashNotice("error", "Please select a chapter and enter a topic title.");
+    setLessonModalError(null);
+    if (!lessonModal?.section_id) {
+      setLessonModalError("Please select a Chapter before saving.");
       return;
     }
+    if (!String(lessonModal?.title || "").trim()) {
+      setLessonModalError("Please enter a Topic title before saving.");
+      return;
+    }
+
     setIsSavingCourseItem(true);
     try {
       const parentId = lessonModal.parent_lesson_id || "";
@@ -414,55 +425,101 @@ export default function LessonAssessmentsManager({
       const sortOrder =
         Number.isFinite(parsedOrder) && parsedOrder > 0 ? parsedOrder : siblingCount + 1;
 
+      const latestDiscussion =
+        typeof discussionGetterRef.current === "function"
+          ? discussionGetterRef.current()
+          : lessonModal.reading_content || "";
+
       const basePayload = {
         section_id: lessonModal.section_id,
         lesson_ref: buildParentLessonRef(parentId),
         sort_order: sortOrder,
-        title: lessonModal.title.trim(),
-        description: lessonModal.description.trim(),
-        notes: (lessonModal.notes || "").trim(),
-        reading_content: (lessonModal.reading_content || "").trim(),
-        video_url: lessonModal.video_url.trim(),
+        title: String(lessonModal.title || "").trim(),
+        description: String(lessonModal.description || "").trim(),
+        notes: String(lessonModal.notes || "").trim(),
+        reading_content: String(latestDiscussion || "").trim(),
+        video_url: String(lessonModal.video_url || "").trim(),
         is_locked: Boolean(lessonModal.is_locked)
       };
       const isHiddenFlag = Boolean(lessonModal.is_hidden);
       let savedLessonId = lessonModal.id || null;
 
+      // Helper fallback via verified Faculty API route if direct RLS blocks write
+      const tryServerFallbackSave = async () => {
+        const {
+          data: { session }
+        } = await supabase.auth.getSession();
+        if (!session?.access_token) return { ok: false, error: null };
+        const resp = await fetch("/api/faculty/lessons", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`
+          },
+          body: JSON.stringify({
+            id: lessonModal.id || null,
+            ...basePayload,
+            is_hidden: isHiddenFlag
+          })
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok || !json?.success) {
+          return { ok: false, error: json?.error || `HTTP ${resp.status}` };
+        }
+        return { ok: true, id: json.id || lessonModal.id || null };
+      };
+
       if (lessonModal.id) {
-        let { error } = await supabase
+        let { data, error } = await supabase
           .from("course_lessons")
           .update({ ...basePayload, is_hidden: isHiddenFlag })
-          .eq("id", lessonModal.id);
+          .eq("id", lessonModal.id)
+          .select("id");
         if (error && String(error.message || "").toLowerCase().includes("is_hidden")) {
           const fallback = await supabase
             .from("course_lessons")
             .update(basePayload)
-            .eq("id", lessonModal.id);
+            .eq("id", lessonModal.id)
+            .select("id");
+          data = fallback.data;
           error = fallback.error;
         }
-        if (error) {
-          flashNotice("error", `Could not update lesson: ${error.message}`);
-          return;
+        if (error || !Array.isArray(data) || data.length === 0) {
+          const serverRes = await tryServerFallbackSave();
+          if (!serverRes.ok) {
+            const msg = error?.message || serverRes.error || "Update was blocked by database permissions.";
+            setLessonModalError(`Could not update lesson: ${msg}`);
+            flashNotice("error", `Could not update lesson: ${msg}`);
+            return;
+          }
+          savedLessonId = serverRes.id || lessonModal.id;
         }
         flashNotice("success", `Updated "${basePayload.title}".`);
       } else {
         let { data, error } = await supabase
           .from("course_lessons")
           .insert([{ ...basePayload, is_hidden: isHiddenFlag }])
-          .select();
+          .select("id");
         if (error && String(error.message || "").toLowerCase().includes("is_hidden")) {
           const fallback = await supabase
             .from("course_lessons")
             .insert([basePayload])
-            .select();
+            .select("id");
           data = fallback.data;
           error = fallback.error;
         }
         if (error) {
-          flashNotice("error", `Could not create lesson: ${error.message}`);
-          return;
+          const serverRes = await tryServerFallbackSave();
+          if (!serverRes.ok) {
+            const msg = error?.message || serverRes.error || "Insert was blocked by database permissions.";
+            setLessonModalError(`Could not create lesson: ${msg}`);
+            flashNotice("error", `Could not create lesson: ${msg}`);
+            return;
+          }
+          savedLessonId = serverRes.id;
+        } else {
+          savedLessonId = data?.[0]?.id || null;
         }
-        savedLessonId = data?.[0]?.id || null;
         setExpandedChapters((prev) => ({ ...prev, [basePayload.section_id]: true }));
         flashNotice(
           "success",
@@ -497,6 +554,10 @@ export default function LessonAssessmentsManager({
       } else {
         setLessonModal(null);
       }
+    } catch (err) {
+      const msg = err?.message || "Unexpected error while saving lesson.";
+      setLessonModalError(`Save failed: ${msg}`);
+      flashNotice("error", `Save failed: ${msg}`);
     } finally {
       setIsSavingCourseItem(false);
     }
@@ -1920,7 +1981,7 @@ export default function LessonAssessmentsManager({
                     <div className="py-10 px-4 text-center rounded-2xl border border-dashed border-slate-200 bg-[#F9FBFD] space-y-3">
                       <FileEdit className="h-7 w-7 text-slate-300 mx-auto" />
                       <p className="text-xs text-slate-500">
-                        No situational analysis scenarios added yet for this lesson.
+                        No Present Case scenarios added yet for this lesson.
                       </p>
                       <Button
                         type="button"
@@ -2955,7 +3016,7 @@ export default function LessonAssessmentsManager({
                                       <div className="inline-flex items-center gap-1">
                                         <button
                                           type="button"
-                                          title="Add or edit assessment activities (Quiz, True/False, Identification, Matching, Situational)"
+                                          title="Add or edit assessment activities (Quiz, True/False, Identification, Matching, Present Case)"
                                           onClick={() => openLessonEditor(les)}
                                           className="px-2.5 py-1 rounded-full bg-[#002D62] hover:bg-[#001F44] text-white text-[10.5px] font-semibold inline-flex items-center gap-0.5 transition-colors cursor-pointer"
                                         >
@@ -3024,7 +3085,7 @@ export default function LessonAssessmentsManager({
                 { id: "all", label: `All (${submissions.length})` },
                 {
                   id: "pending",
-                  label: `Situational (${submissions.filter((s) => s.activityType === "situational").length})`
+                  label: `Present Case (${submissions.filter((s) => s.activityType === "situational").length})`
                 },
                 {
                   id: "objective",
@@ -3067,7 +3128,7 @@ export default function LessonAssessmentsManager({
                 <BookOpen className="h-8 w-8 text-slate-300 mx-auto" />
                 <div className="text-sm font-bold text-slate-700">No Student Submissions Yet</div>
                 <p className="text-xs text-slate-500">
-                  Completed quizzes and situational analysis responses will appear here automatically.
+                  Completed quizzes and Present Case responses will appear here automatically.
                 </p>
               </div>
             ) : (
@@ -3344,20 +3405,21 @@ export default function LessonAssessmentsManager({
          ===================================================================== */}
       {lessonModal && (
         <div
-          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4"
           onClick={() => !isSavingCourseItem && setLessonModal(null)}
         >
           <Card
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl p-6 bg-white border border-slate-200 rounded-2xl shadow-xl space-y-5 my-auto"
+            className="w-full max-w-6xl max-h-[92vh] bg-white border border-slate-200 rounded-2xl shadow-xl flex flex-col overflow-hidden"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            {/* Pinned Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
               <div>
                 <h3 className="text-base font-bold text-[#002D62] font-serif">
                   {lessonModal.id ? "Edit Lesson" : "Add New Lesson"}
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Configure the chapter, topic details, objectives, and full topic discussion.
+                  Configure the chapter, topic details, objectives, and full illustrated discussion of the topic.
                 </p>
               </div>
               <button
@@ -3369,10 +3431,11 @@ export default function LessonAssessmentsManager({
               </button>
             </div>
 
-            {/* Landscape Two-Column Layout */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {/* Scrollable Two-Column Modal Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Left Column: Chapter, Nesting & Order, Topic, Description, Objectives */}
-              <div className="space-y-3.5">
+              <div className="lg:col-span-5 space-y-3.5">
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="col-span-2 space-y-1">
                     <label className="text-xs font-semibold text-[#002D62]">Chapter</label>
@@ -3506,20 +3569,28 @@ export default function LessonAssessmentsManager({
                 </div>
               </div>
 
-              {/* Right Column: Discussion of the Topic, Video URL, Access Control */}
-              <div className="flex flex-col justify-between gap-3.5">
-                <div className="space-y-1 flex-1 flex flex-col">
-                  <label className="text-xs font-semibold text-[#002D62]">
-                    Discussion of the Topic
-                  </label>
-                  <textarea
-                    rows={9}
-                    placeholder="Write or paste the full discussion of the topic, explanations, and examples for students..."
+              {/* Right Column: Docs/Word-Style Discussion of the Topic, Video URL, Access Control */}
+              <div className="lg:col-span-7 flex flex-col justify-between gap-3.5">
+                <div className="space-y-1.5 flex-1 flex flex-col">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-[#002D62]">
+                      Discussion of the Topic
+                    </label>
+                    <span className="text-[10.5px] text-slate-400">
+                      Docs / Word style · Supports formatting &amp; inline images
+                    </span>
+                  </div>
+                  <TopicDiscussionEditor
+                    key={lessonModal.id || "new-lesson"}
                     value={lessonModal.reading_content || ""}
-                    onChange={(e) =>
-                      setLessonModal((prev) => ({ ...prev, reading_content: e.target.value }))
+                    onRegisterGetter={(fn) => {
+                      discussionGetterRef.current = fn;
+                    }}
+                    onChange={(nextHtml) =>
+                      setLessonModal((prev) => (prev ? { ...prev, reading_content: nextHtml } : prev))
                     }
-                    className="w-full flex-1 min-h-[195px] p-3 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#002D62]/25"
+                    minHeight="240px"
+                    maxHeight="320px"
                   />
                 </div>
 
@@ -3569,38 +3640,58 @@ export default function LessonAssessmentsManager({
                 </div>
               </div>
             </div>
+            </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setLessonModal(null)}
-                className="h-9 px-4 text-xs rounded-full border-slate-200 cursor-pointer"
-              >
-                Cancel
-              </Button>
-              {!lessonModal.id && (
+            {/* Pinned Modal Footer with Inline Error Display */}
+            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0 space-y-2.5">
+              {lessonModalError && (
+                <div className="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                    <span className="truncate">{lessonModalError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLessonModalError(null)}
+                    className="text-rose-500 hover:text-rose-800 cursor-pointer shrink-0"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={isSavingCourseItem || !lessonModal.title.trim() || !lessonModal.section_id}
-                  onClick={() => handleSaveLesson(true)}
-                  className="h-9 px-4 text-xs font-semibold rounded-full border-[#002D62] text-[#002D62] hover:bg-[#002D62]/5 cursor-pointer"
+                  onClick={() => setLessonModal(null)}
+                  className="h-9 px-4 text-xs rounded-full border-slate-200 bg-white cursor-pointer"
                 >
-                  Save &amp; Add Next Section
+                  Cancel
                 </Button>
-              )}
-              <Button
-                type="button"
-                size="sm"
-                disabled={isSavingCourseItem || !lessonModal.title.trim() || !lessonModal.section_id}
-                onClick={() => handleSaveLesson(false)}
-                className="h-9 px-5 text-xs font-semibold rounded-full bg-[#002D62] hover:bg-[#001F44] text-white cursor-pointer"
-              >
-                {isSavingCourseItem ? "Saving..." : lessonModal.id ? "Update Lesson" : "Save Lesson"}
-              </Button>
+                {!lessonModal.id && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isSavingCourseItem}
+                    onClick={() => handleSaveLesson(true)}
+                    className="h-9 px-4 text-xs font-semibold rounded-full border-[#002D62] text-[#002D62] bg-white hover:bg-[#002D62]/5 cursor-pointer"
+                  >
+                    Save &amp; Add Next Section
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isSavingCourseItem}
+                  onClick={() => handleSaveLesson(false)}
+                  className="h-9 px-5 text-xs font-semibold rounded-full bg-[#002D62] hover:bg-[#001F44] text-white cursor-pointer"
+                >
+                  {isSavingCourseItem ? "Saving..." : lessonModal.id ? "Update Lesson" : "Save Lesson"}
+                </Button>
+              </div>
             </div>
           </Card>
         </div>

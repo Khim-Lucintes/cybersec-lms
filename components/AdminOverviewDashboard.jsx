@@ -234,7 +234,7 @@ export default function AdminOverviewDashboard({
             studentId: student.id,
             section: student.section || "Unassigned",
             title: att.lessonTitle || att.lessonKey || "Lesson Assessment",
-            subtitle: "Situational Analysis — Manual Rubric Review",
+            subtitle: "Present Case — Manual Rubric Review",
             submittedAt: att.submittedAt,
             isLate: Boolean(att.isLate)
           });
@@ -419,7 +419,7 @@ export default function AdminOverviewDashboard({
           action: att.lessonTitle || att.lessonKey || "Lesson Assessment",
           typeLabel:
             att.activityType === "situational"
-              ? "Situational"
+              ? "Present Case"
               : att.activityType === "multiple_choice"
               ? "Quiz"
               : att.activityType === "true_false"
@@ -663,7 +663,7 @@ export default function AdminOverviewDashboard({
           </div>
           <div className="flex items-center justify-between gap-2 text-[10.5px] flex-wrap">
             <span className="text-slate-500 font-medium">
-              {pendingSituationalItems.length} essays • {pendingLabItems.length} labs
+              {pendingSituationalItems.length} cases • {pendingLabItems.length} labs
             </span>
             <span
               className={`font-bold px-2 py-0.5 rounded-full font-mono ${
@@ -752,7 +752,7 @@ export default function AdminOverviewDashboard({
                   Grading &amp; Review Queue
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Situational essays and practicum labs awaiting your score
+                  Present Case submissions and practicum labs awaiting your score
                 </p>
               </div>
             </div>
@@ -760,7 +760,7 @@ export default function AdminOverviewDashboard({
             <div className="flex items-center p-1 rounded-xl bg-slate-200/70 text-[11px] self-start sm:self-auto">
               {[
                 { key: "all", label: `All (${totalPendingCount})` },
-                { key: "essays", label: `Essays (${pendingSituationalItems.length})` },
+                { key: "essays", label: `Present Case (${pendingSituationalItems.length})` },
                 { key: "labs", label: `Labs (${pendingLabItems.length})` }
               ].map((t) => (
                 <button
@@ -789,7 +789,7 @@ export default function AdminOverviewDashboard({
                   All caught up!
                 </div>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  No ungraded situational analyses or practicum lab submissions are waiting in your queue right now.
+                  No ungraded Present Case or practicum lab submissions are waiting in your queue right now.
                 </p>
                 <Button
                   type="button"
@@ -830,7 +830,7 @@ export default function AdminOverviewDashboard({
                               : "bg-amber-50 text-amber-800 border border-amber-200"
                           }`}
                         >
-                          {item.kind === "essay" ? "Situational" : "Lab"}
+                          {item.kind === "essay" ? "Present Case" : "Lab"}
                         </Badge>
                         {item.isLate && (
                           <Badge className="bg-rose-50 text-rose-700 border border-rose-200 text-[9.5px] font-mono">
@@ -864,7 +864,7 @@ export default function AdminOverviewDashboard({
                         onClick={() => onNavigate?.("students")}
                         className="bg-[#002D62] hover:bg-[#001F44] text-white font-semibold text-xs h-7 px-3 rounded-lg cursor-pointer"
                       >
-                        Grade Essay
+                        Grade Case
                       </Button>
                     )}
                   </div>
