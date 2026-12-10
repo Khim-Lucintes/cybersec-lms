@@ -61,8 +61,7 @@ import {
 import {
   DEFAULT_FORENSIC_CASES,
   fetchForensicCases,
-  subscribeToForensicCases,
-  isPrebuiltCase
+  subscribeToForensicCases
 } from "@/lib/forensicCasesService";
 
 // Exported for backward-compatibility with other modules
@@ -894,9 +893,9 @@ export default function ForensicTerminalSandbox({
   const cadetViewportRef = useRef(null);
   const cadetInputRef = useRef(null);
 
-  // Case Missions State
-  const [caseMissions, setCaseMissions] = useState(FORENSIC_CASES);
-  const [selectedCase, setSelectedCase] = useState(FORENSIC_CASES[0]);
+  // Case Missions State (only faculty-authored missions — no pre-built defaults)
+  const [caseMissions, setCaseMissions] = useState([]);
+  const [selectedCase, setSelectedCase] = useState(null);
   const [showMissionsList, setShowMissionsList] = useState(true);
   const [commandInput, setCommandInput] = useState("");
   const [terminalHistory, setTerminalHistory] = useState([]);
@@ -934,21 +933,21 @@ export default function ForensicTerminalSandbox({
   useEffect(() => {
     let isMounted = true;
     fetchForensicCases().then((loaded) => {
-      if (isMounted && Array.isArray(loaded) && loaded.length > 0) {
+      if (isMounted && Array.isArray(loaded)) {
         setCaseMissions(loaded);
         setSelectedCase((prev) => {
           const match = loaded.find((c) => c.id === prev?.id);
-          return match || loaded[0];
+          return match || loaded[0] || null;
         });
       }
     });
 
     const unsubscribe = subscribeToForensicCases((updated) => {
-      if (isMounted && Array.isArray(updated) && updated.length > 0) {
+      if (isMounted && Array.isArray(updated)) {
         setCaseMissions(updated);
         setSelectedCase((prev) => {
           const match = updated.find((c) => c.id === prev?.id);
-          return match || updated[0];
+          return match || updated[0] || null;
         });
       }
     });
@@ -976,8 +975,12 @@ export default function ForensicTerminalSandbox({
   const playgroundInputRef = useRef(null);
 
   useEffect(() => {
-    initCaseTerminal(selectedCase);
-    generateSessionCode();
+    if (selectedCase) {
+      initCaseTerminal(selectedCase);
+      generateSessionCode();
+    } else {
+      setTerminalHistory([]);
+    }
     setUserFlagInput("");
     setFlagFeedback(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1064,7 +1067,7 @@ export default function ForensicTerminalSandbox({
   // Execute a command in the active case terminal (used by typing AND by "Run" buttons)
   const runCaseCommand = (rawInput) => {
     const rawCmd = (rawInput || "").trim();
-    if (!rawCmd) return;
+    if (!rawCmd || !selectedCase) return;
 
     if (rawCmd.toLowerCase() === "clear") {
       setTerminalHistory([]);
@@ -1587,7 +1590,7 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
 
   const handleFlagSubmitDirect = (e) => {
     e.preventDefault();
-    if (!userFlagInput.trim()) return;
+    if (!userFlagInput.trim() || !selectedCase) return;
 
     if (normalizeAnswer(userFlagInput) === normalizeAnswer(selectedCase.flagSolution)) {
       const already = completedCases[selectedCase.id];
@@ -2106,90 +2109,131 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
                 </Badge>
                 <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded flex items-center gap-1 shrink-0">
                   <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                  {Object.keys(completedCases).length} / {caseMissions.length} Solved
+                  {caseMissions.filter((c) => completedCases[c.id]).length} / {caseMissions.length} Solved
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {/* Active Case Quick Summary when Collapsed */}
-              {!showMissionsList && (
-                <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-                  <span className="text-slate-400 font-mono text-[10px]">Active:</span>
-                  <span className="font-mono font-bold text-[#002D62] text-[11px]">{selectedCase.caseCode}</span>
-                  <span className="text-slate-700 font-serif truncate max-w-[170px] font-medium">{selectedCase.title.split("(")[0]}</span>
-                  <span className="text-[#C5A059] font-mono font-bold text-[10px]">+{selectedCase.xpReward} XP</span>
-                </div>
-              )}
-
-              {/* Prev/Next Quick Switcher */}
-              <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const currIdx = caseMissions.findIndex((c) => c.id === selectedCase.id);
-                    const prevIdx = (currIdx - 1 + caseMissions.length) % caseMissions.length;
-                    setSelectedCase(caseMissions[prevIdx]);
-                    setUserFlagInput("");
-                    setFlagFeedback(null);
-                  }}
-                  title="Previous Case Mission"
-                  className="h-6 w-6 flex items-center justify-center rounded text-slate-600 hover:text-[#002D62] hover:bg-white transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const currIdx = caseMissions.findIndex((c) => c.id === selectedCase.id);
-                    const nextIdx = (currIdx + 1) % caseMissions.length;
-                    setSelectedCase(caseMissions[nextIdx]);
-                    setUserFlagInput("");
-                    setFlagFeedback(null);
-                  }}
-                  title="Next Case Mission"
-                  className="h-6 w-6 flex items-center justify-center rounded text-slate-600 hover:text-[#002D62] hover:bg-white transition-colors cursor-pointer"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              {/* Mission List Toggle Button */}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setShowMissionsList((prev) => !prev)}
-                className={`h-7 px-2.5 text-xs font-bold gap-1.5 rounded-lg cursor-pointer transition-all ${
-                  showMissionsList
-                    ? "bg-slate-100 border-slate-300 text-[#002D62] hover:bg-slate-200"
-                    : "bg-[#002D62] text-[#C5A059] hover:bg-[#001F44] border-transparent shadow-xs"
-                }`}
-                title={showMissionsList ? "Collapse missions list" : "Expand missions list"}
-                aria-expanded={showMissionsList}
-              >
-                {showMissionsList ? (
-                  <>
-                    <ChevronUp className="h-3.5 w-3.5" />
-                    <span>Hide Missions</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="h-3.5 w-3.5" />
-                    <span>Show Missions ({caseMissions.length})</span>
-                  </>
+            {caseMissions.length > 0 && selectedCase && (
+              <div className="flex items-center gap-2 shrink-0">
+                {/* Active Case Quick Summary when Collapsed */}
+                {!showMissionsList && (
+                  <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                    <span className="text-slate-400 font-mono text-[10px]">Active:</span>
+                    <span className="font-mono font-bold text-[#002D62] text-[11px]">{selectedCase.caseCode}</span>
+                    <span className="text-slate-700 font-serif truncate max-w-[170px] font-medium">{selectedCase.title.split("(")[0]}</span>
+                    <span className="text-[#C5A059] font-mono font-bold text-[10px]">+{selectedCase.xpReward} XP</span>
+                  </div>
                 )}
-              </Button>
-            </div>
+
+                {/* Prev/Next Quick Switcher */}
+                {caseMissions.length > 1 && (
+                  <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const currIdx = caseMissions.findIndex((c) => c.id === selectedCase.id);
+                        const prevIdx = (currIdx - 1 + caseMissions.length) % caseMissions.length;
+                        setSelectedCase(caseMissions[prevIdx]);
+                        setUserFlagInput("");
+                        setFlagFeedback(null);
+                      }}
+                      title="Previous Case Mission"
+                      className="h-6 w-6 flex items-center justify-center rounded text-slate-600 hover:text-[#002D62] hover:bg-white transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const currIdx = caseMissions.findIndex((c) => c.id === selectedCase.id);
+                        const nextIdx = (currIdx + 1) % caseMissions.length;
+                        setSelectedCase(caseMissions[nextIdx]);
+                        setUserFlagInput("");
+                        setFlagFeedback(null);
+                      }}
+                      title="Next Case Mission"
+                      className="h-6 w-6 flex items-center justify-center rounded text-slate-600 hover:text-[#002D62] hover:bg-white transition-colors cursor-pointer"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Mission List Toggle Button */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowMissionsList((prev) => !prev)}
+                  className={`h-7 px-2.5 text-xs font-bold gap-1.5 rounded-lg cursor-pointer transition-all ${
+                    showMissionsList
+                      ? "bg-slate-100 border-slate-300 text-[#002D62] hover:bg-slate-200"
+                      : "bg-[#002D62] text-[#C5A059] hover:bg-[#001F44] border-transparent shadow-xs"
+                  }`}
+                  title={showMissionsList ? "Collapse missions list" : "Expand missions list"}
+                  aria-expanded={showMissionsList}
+                >
+                  {showMissionsList ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      <span>Hide Missions</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      <span>Show Missions ({caseMissions.length})</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
           </div>
 
+          {/* Empty State when no faculty case missions exist */}
+          {caseMissions.length === 0 || !selectedCase ? (
+            <Card className="p-10 rounded-2xl bg-white border border-dashed border-slate-300 text-center space-y-3 shadow-2xs">
+              <div className="h-12 w-12 rounded-2xl bg-slate-100 text-[#002D62] flex items-center justify-center mx-auto">
+                <Shield className="h-6 w-6" />
+              </div>
+              <div className="space-y-1 max-w-md mx-auto">
+                <h3 className="text-base font-bold font-serif text-[#002D62]">
+                  No Case Missions Published Yet
+                </h3>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Your course instructor has not published any forensic case missions yet. Once faculty author a new case docket, it will appear here automatically.
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2 pt-2 flex-wrap">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setSandboxMode("cadet")}
+                  className="bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] font-bold text-xs gap-1.5 cursor-pointer"
+                >
+                  <GraduationCap className="h-3.5 w-3.5" />
+                  <span>Practice in Linux Academy</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSandboxMode("playground")}
+                  className="border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs gap-1.5 cursor-pointer"
+                >
+                  <TerminalIcon className="h-3.5 w-3.5" />
+                  <span>Open Forensic Playground</span>
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <>
           {/* Responsive Case Selector Tabs (Collapsible) */}
           {showMissionsList && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 shrink-0 animate-in fade-in slide-in-from-top-1 duration-150">
               {caseMissions.map((c) => {
                 const isSelected = selectedCase.id === c.id;
                 const isSolved = completedCases[c.id];
-                const isPrebuilt = isPrebuiltCase(c);
 
                 return (
                   <button
@@ -2225,13 +2269,9 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
                       {c.title.split("(")[0]}
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[9px] font-mono">
-                      {isPrebuilt ? (
-                        <span className="text-slate-400">Pre-built</span>
-                      ) : (
-                        <span className="text-amber-800 font-bold bg-amber-50 border border-amber-200 px-1 py-0.2 rounded flex items-center gap-0.5">
-                          <Sparkles className="h-2.5 w-2.5 text-amber-600" /> Faculty
-                        </span>
-                      )}
+                      <span className="text-amber-800 font-bold bg-amber-50 border border-amber-200 px-1 py-0.2 rounded flex items-center gap-0.5">
+                        <Sparkles className="h-2.5 w-2.5 text-amber-600" /> Faculty
+                      </span>
                       <span className="text-slate-400 truncate ml-1">{c.difficulty}</span>
                     </div>
                   </button>
@@ -2265,17 +2305,10 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
                         <Badge className="text-[10px] font-mono bg-[#002D62] text-[#C5A059] px-2 py-0.5 font-bold">
                           {selectedCase.caseCode}
                         </Badge>
-                        {!isPrebuiltCase(selectedCase) ? (
-                          <Badge className="bg-amber-50 text-amber-900 border border-amber-300 text-[10px] font-bold flex items-center gap-1">
-                            <Sparkles className="h-3 w-3 text-amber-600" />
-                            <span>Faculty Custom</span>
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-slate-600 border-slate-200 text-[10px] font-mono flex items-center gap-1">
-                            <GraduationCap className="h-3 w-3 text-[#002D62]" />
-                            <span>Official Curriculum</span>
-                          </Badge>
-                        )}
+                        <Badge className="bg-amber-50 text-amber-900 border border-amber-300 text-[10px] font-bold flex items-center gap-1">
+                          <Sparkles className="h-3 w-3 text-amber-600" />
+                          <span>Faculty Mission</span>
+                        </Badge>
                         <Badge variant="outline" className="text-amber-700 bg-amber-50/60 border-amber-200 text-[10px] font-bold font-mono">
                           +{selectedCase.xpReward} XP
                         </Badge>
@@ -2630,6 +2663,8 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
               </div>
             );
           })()}
+            </>
+          )}
         </div>
       )}
 

@@ -4,9 +4,10 @@ import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Loader2, Plus, Edit2, Trash2, Save, X, Video, FileText, Lock, Unlock } from "lucide-react";
+import { Loader2, Plus, Edit2, Trash2, Save, X, Video, FileText, Lock, Unlock, ClipboardCheck } from "lucide-react";
+import { broadcastCourseContentUpdate, resetCustomLessonAssessment } from "@/lib/lessonAssessmentsService";
 
-export default function VideoCoursesCMS() {
+export default function VideoCoursesCMS({ onManageAssessment }) {
   const [sections, setSections] = useState([]);
   const [lessons, setLessons] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -32,20 +33,19 @@ export default function VideoCoursesCMS() {
   });
 
   const fetchData = async () => {
-    setIsLoading(true);
     try {
-      const { data: secData, error: secErr } = await supabase
+      const { data: secData } = await supabase
         .from('course_sections')
         .select('*')
         .order('sort_order', { ascending: true });
         
-      const { data: lesData, error: lesErr } = await supabase
+      const { data: lesData } = await supabase
         .from('course_lessons')
         .select('*')
         .order('sort_order', { ascending: true });
 
-      if (secData) setSections(secData);
-      if (lesData) setLessons(lesData);
+      setSections(secData || []);
+      setLessons(lesData || []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -54,7 +54,30 @@ export default function VideoCoursesCMS() {
   };
 
   useEffect(() => {
-    fetchData();
+    let active = true;
+    async function init() {
+      try {
+        const { data: secData } = await supabase
+          .from('course_sections')
+          .select('*')
+          .order('sort_order', { ascending: true });
+        const { data: lesData } = await supabase
+          .from('course_lessons')
+          .select('*')
+          .order('sort_order', { ascending: true });
+        if (!active) return;
+        setSections(secData || []);
+        setLessons(lesData || []);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }
+    init();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const showNotice = (msg) => {
@@ -79,7 +102,8 @@ export default function VideoCoursesCMS() {
         setNewSectionTitle("");
         setEditingSectionId(null);
         setShowSectionForm(false);
-        fetchData();
+        await fetchData();
+        broadcastCourseContentUpdate({ type: "section" });
       } else {
         alert("Database Error: " + error.message);
       }
@@ -97,9 +121,12 @@ export default function VideoCoursesCMS() {
   const handleDeleteSection = async (id) => {
     if (!confirm("Delete this section and ALL its lessons?")) return;
     try {
+      const childLessons = lessons.filter((l) => l.section_id === id);
       await supabase.from('course_sections').delete().eq('id', id);
+      await Promise.all(childLessons.map((l) => resetCustomLessonAssessment(l.id)));
       showNotice("Section deleted!");
-      fetchData();
+      await fetchData();
+      broadcastCourseContentUpdate({ type: "section-deleted", id });
     } catch (err) {
       console.error(err);
     }
@@ -134,7 +161,8 @@ export default function VideoCoursesCMS() {
 
       setLessonForm({ id: null, title: "", description: "", notes: "", video_url: "", reading_content: "", download_url: "", download_type: "", is_locked: false });
       setShowLessonForm(false);
-      fetchData();
+      await fetchData();
+      broadcastCourseContentUpdate({ type: "lesson" });
     } catch (err) {
       console.error(err);
     }
@@ -160,8 +188,10 @@ export default function VideoCoursesCMS() {
     if (!confirm("Delete this lesson?")) return;
     try {
       await supabase.from('course_lessons').delete().eq('id', id);
+      await resetCustomLessonAssessment(id);
       showNotice("Lesson deleted!");
-      fetchData();
+      await fetchData();
+      broadcastCourseContentUpdate({ type: "lesson-deleted", id });
     } catch (err) {
       console.error(err);
     }
@@ -242,12 +272,12 @@ export default function VideoCoursesCMS() {
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-500 uppercase">Lesson Title</label>
-                  <input type="text" value={lessonForm.title} onChange={e => setLessonForm({...lessonForm, title: e.target.value})} className="w-full text-xs p-2 border border-slate-300 rounded" placeholder="e.g. 1. Intro to Cyberspace" />
+                  <label className="text-[10px] font-bold text-slate-500 uppercase">Topic</label>
+                  <input type="text" value={lessonForm.title} onChange={e => setLessonForm({...lessonForm, title: e.target.value})} className="w-full text-xs p-2 border border-slate-300 rounded" placeholder="e.g. Cybercrime and Cybercrime Trends" />
                 </div>
                 <div className="space-y-1 col-span-2">
-                  <label className="text-[10px] font-bold text-slate-500 uppercase">Short Description (Appears below title)</label>
-                  <input type="text" value={lessonForm.description} onChange={e => setLessonForm({...lessonForm, description: e.target.value})} className="w-full text-xs p-2 border border-slate-300 rounded" placeholder="Brief summary of this lesson..." />
+                  <label className="text-[10px] font-bold text-slate-500 uppercase">Topic Description</label>
+                  <input type="text" value={lessonForm.description} onChange={e => setLessonForm({...lessonForm, description: e.target.value})} className="w-full text-xs p-2 border border-slate-300 rounded" placeholder="Brief description of what this topic covers..." />
                 </div>
               </div>
             </div>
@@ -266,12 +296,12 @@ export default function VideoCoursesCMS() {
             <div className="p-3 bg-white border border-[#EAEAEA] rounded-lg space-y-3">
               <h4 className="text-xs font-bold text-[#002D62] flex items-center gap-1.5 border-b border-[#F0F0F0] pb-2"><FileText className="h-3.5 w-3.5" /> 3. Written Content & Reading</h4>
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-500 uppercase">Key Notes / Takeaways (Bullet points)</label>
-                <textarea value={lessonForm.notes} onChange={e => setLessonForm({...lessonForm, notes: e.target.value})} className="w-full text-xs p-2 border border-slate-300 rounded h-16" placeholder="• Key point 1\n• Key point 2" />
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Topic Objectives (One per line)</label>
+                <textarea value={lessonForm.notes} onChange={e => setLessonForm({...lessonForm, notes: e.target.value})} className="w-full text-xs p-2 border border-slate-300 rounded h-16" placeholder="• Objective 1\n• Objective 2" />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-500 uppercase">Full Reading Material (Markdown/Text)</label>
-                <textarea value={lessonForm.reading_content} onChange={e => setLessonForm({...lessonForm, reading_content: e.target.value})} className="w-full text-xs p-2 border border-slate-300 rounded h-24" placeholder="Paste the full lecture reading or article here..." />
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Discussion of the Topic</label>
+                <textarea value={lessonForm.reading_content} onChange={e => setLessonForm({...lessonForm, reading_content: e.target.value})} className="w-full text-xs p-2 border border-slate-300 rounded h-24" placeholder="Write or paste the full discussion of the topic here..." />
               </div>
             </div>
 
@@ -316,43 +346,68 @@ export default function VideoCoursesCMS() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 mt-4">
-        {sections.map(sec => {
-          const secLessons = lessons.filter(l => l.section_id === sec.id);
-          return (
-            <Card key={sec.id} className="overflow-hidden border-[#E5E5E5] shadow-sm flex flex-col h-full hover:shadow-md transition-shadow">
-              <div className="bg-[#F8FAFC] p-3 border-b border-[#EAEAEA] flex justify-between items-center shrink-0">
-                <h3 className="font-bold text-[#002D62] text-sm">{sec.title}</h3>
-                <div className="flex gap-2">
-                  <button onClick={() => handleEditSection(sec)} className="text-slate-500 hover:text-[#002D62] p-1"><Edit2 className="h-4 w-4"/></button>
-                  <button onClick={() => handleDeleteSection(sec.id)} className="text-red-500 hover:text-red-700 p-1"><Trash2 className="h-4 w-4"/></button>
+      {sections.length === 0 ? (
+        <Card className="p-10 bg-white border border-dashed border-slate-300 rounded-2xl text-center space-y-3 mt-4">
+          <Video className="h-8 w-8 text-slate-300 mx-auto" />
+          <div className="space-y-1">
+            <h3 className="text-sm font-bold text-[#002D62]">No Chapters or Sections Yet</h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Start by clicking <strong>Add Section</strong> to create your first chapter (e.g., <em>1. PRELIM</em> or <em>Chapter 1: Overview of Cybercrime</em>), then add lessons and attach assessment activities.
+            </p>
+          </div>
+          <Button onClick={() => setShowSectionForm(true)} size="sm" className="bg-[#002D62] hover:bg-[#001F44] text-xs h-8">
+            <Plus className="h-3.5 w-3.5 mr-1" /> Add First Section
+          </Button>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 mt-4">
+          {sections.map(sec => {
+            const secLessons = lessons.filter(l => l.section_id === sec.id);
+            return (
+              <Card key={sec.id} className="overflow-hidden border-[#E5E5E5] shadow-sm flex flex-col h-full hover:shadow-md transition-shadow">
+                <div className="bg-[#F8FAFC] p-3 border-b border-[#EAEAEA] flex justify-between items-center shrink-0">
+                  <h3 className="font-bold text-[#002D62] text-sm">{sec.title}</h3>
+                  <div className="flex gap-2">
+                    <button onClick={() => handleEditSection(sec)} className="text-slate-500 hover:text-[#002D62] p-1"><Edit2 className="h-4 w-4"/></button>
+                    <button onClick={() => handleDeleteSection(sec.id)} className="text-red-500 hover:text-red-700 p-1"><Trash2 className="h-4 w-4"/></button>
+                  </div>
                 </div>
-              </div>
-              <div className="divide-y divide-[#EAEAEA] flex-1 overflow-y-auto max-h-[300px]">
-                {secLessons.length === 0 ? (
-                  <div className="p-6 text-xs text-slate-500 text-center italic">No lessons in this section yet.</div>
-                ) : (
-                  secLessons.map(les => (
-                    <div key={les.id} className="p-3 bg-white flex justify-between items-start hover:bg-slate-50">
-                      <div className="flex items-start gap-2 pr-2">
-                        {les.is_locked ? <Lock className="h-3.5 w-3.5 text-red-500 shrink-0 mt-0.5" /> : <Video className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />}
-                        <div className={`font-semibold text-xs leading-snug ${les.is_locked ? "text-slate-400" : "text-[#1E293B]"}`}>
-                          {les.title}
-                          {les.description && <div className="text-[10px] text-slate-500 font-normal mt-0.5 line-clamp-1">{les.description}</div>}
+                <div className="divide-y divide-[#EAEAEA] flex-1 overflow-y-auto max-h-[300px]">
+                  {secLessons.length === 0 ? (
+                    <div className="p-6 text-xs text-slate-500 text-center italic">No lessons in this section yet.</div>
+                  ) : (
+                    secLessons.map(les => (
+                      <div key={les.id} className="p-3 bg-white flex justify-between items-start hover:bg-slate-50">
+                        <div className="flex items-start gap-2 pr-2">
+                          {les.is_locked ? <Lock className="h-3.5 w-3.5 text-red-500 shrink-0 mt-0.5" /> : <Video className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />}
+                          <div className={`font-semibold text-xs leading-snug ${les.is_locked ? "text-slate-400" : "text-[#1E293B]"}`}>
+                            {les.title}
+                            {les.description && <div className="text-[10px] text-slate-500 font-normal mt-0.5 line-clamp-1">{les.description}</div>}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onManageAssessment && (
+                            <button
+                              onClick={() => onManageAssessment(les)}
+                              title="Configure Assessment Activities & Questions"
+                              className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#002D62] bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-1 rounded-md cursor-pointer"
+                            >
+                              <ClipboardCheck className="h-3 w-3 text-amber-600" />
+                              <span>Assessment</span>
+                            </button>
+                          )}
+                          <button onClick={() => handleEditLesson(les)} className="text-slate-400 hover:text-[#002D62] p-1"><Edit2 className="h-3.5 w-3.5"/></button>
+                          <button onClick={() => handleDeleteLesson(les.id)} className="text-slate-400 hover:text-red-600 p-1"><Trash2 className="h-3.5 w-3.5"/></button>
                         </div>
                       </div>
-                      <div className="flex gap-1 shrink-0">
-                        <button onClick={() => handleEditLesson(les)} className="text-slate-400 hover:text-[#002D62] p-1"><Edit2 className="h-3.5 w-3.5"/></button>
-                        <button onClick={() => handleDeleteLesson(les.id)} className="text-slate-400 hover:text-red-600 p-1"><Trash2 className="h-3.5 w-3.5"/></button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Card>
-          );
-        })}
-      </div>
+                    ))
+                  )}
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

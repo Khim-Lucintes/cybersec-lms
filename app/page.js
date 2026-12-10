@@ -57,7 +57,7 @@ import {
   Maximize2,
   Minimize2
 } from "lucide-react";
-import { supabase } from "@/lib/supabaseClient";
+import { supabase, getAuthRedirectUrl } from "@/lib/supabaseClient";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -453,16 +453,8 @@ export default function Home() {
 
   // 1-Click Launch Simulation helper
   const launchDocketSimulation = (tabKey, initialCmd) => {
-    handleTabChange(tabKey);
-    const terminalElem = document.getElementById("terminal-preview");
-    if (terminalElem) {
-      terminalElem.scrollIntoView({ behavior: "smooth" });
-    }
-    if (initialCmd) {
-      setTimeout(() => {
-        runQuickCommand(initialCmd);
-      }, 600);
-    }
+    // The in-page terminal was removed from the landing page; simulations run inside the portal.
+    openAuth("login");
   };
 
   // Evidence Verifier Presets
@@ -691,7 +683,7 @@ export default function Home() {
           setLoading(false);
           return;
         }
-        const redirectUrl = typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined;
+        const redirectUrl = getAuthRedirectUrl("/reset-password");
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: redirectUrl
         });
@@ -970,7 +962,7 @@ export default function Home() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-[#1E293B] flex flex-col font-sans selection:bg-[#002D62] selection:text-white relative">
+    <div className="min-h-screen bg-[#F8F9FA] text-[#1E293B] flex flex-col font-sans selection:bg-[#002D62] selection:text-white relative overflow-x-hidden w-full max-w-full">
       {/* Scroll Progress Bar (Prestigious Gold Hairline) */}
       <div
         className="fixed top-0 left-0 h-[2.5px] bg-gradient-to-r from-[#C5A059] via-amber-300 to-[#C5A059] z-50 transition-all duration-75 pointer-events-none shadow-[0_0_10px_rgba(197,160,89,0.9)]"
@@ -978,120 +970,115 @@ export default function Home() {
       />
 
       {/* 1. TOP INSTITUTIONAL UTILITY BAR */}
-      <div className="bg-[#001530] text-slate-300 text-xs font-mono py-2.5 px-6 sm:px-10 border-b border-white/10 hidden sm:block">
-        <div className="max-w-[1440px] mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
+      <div className="bg-[#001530] text-slate-300 text-xs font-mono py-1.5 px-4 sm:px-10 border-b border-white/10 hidden sm:block">
+        <div className="max-w-[1440px] mx-auto flex items-center justify-between text-[11px]">
+          <div className="flex items-center gap-2.5">
             <span className="text-[#DFCA95] font-semibold flex items-center gap-1.5">
-              <Building2 className="h-3.5 w-3.5 text-[#C5A059]" />
+              <Building2 className="h-3 w-3 text-[#C5A059]" />
               Father Saturnino Urios University
             </span>
-            <span className="text-white/25">•</span>
-            <span className="text-slate-300">College of Criminal Justice Education (CCJE)</span>
-            <span className="text-white/25 hidden md:inline">•</span>
-            <span className="text-slate-400 hidden md:inline">San Francisco St., Butuan City</span>
+            <span className="text-white/20">•</span>
+            <span className="text-slate-300 font-sans">College of Criminal Justice Education (CCJE)</span>
+            <span className="text-white/20 hidden md:inline">•</span>
+            <span className="text-slate-400 hidden md:inline font-sans">Butuan City, Philippines</span>
           </div>
-          <div className="flex items-center gap-3 text-[11px]">
-            <div className="flex items-center gap-1.5 text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span>SANS SIFT Range Online</span>
-            </div>
+          <div className="flex items-center gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>SIFT Cyber Range Active</span>
+            </span>
           </div>
         </div>
       </div>
 
-      {/* 2. CLEAN WHITE MAIN HEADER (Spacious & Executive University Aesthetic) */}
-      <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur-md px-6 sm:px-10 py-4 lg:py-5 sticky top-0 z-40 shadow-xs transition-all">
-        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-6">
+      {/* 2. CLEAN WHITE MAIN HEADER */}
+      <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur-md px-3.5 sm:px-10 py-2.5 sm:py-3.5 sticky top-0 z-40 shadow-xs transition-all w-full">
+        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-3 sm:gap-6">
           {/* Institutional Identity */}
-          <Link href="/" className="flex items-center gap-4 group shrink-0">
-            <div className="relative h-12 w-12 rounded-full p-0.5 bg-gradient-to-tr from-[#C5A059] to-[#002D62] shadow-sm shrink-0 overflow-hidden ring-2 ring-[#C5A059]/40">
+          <Link href="/" className="flex items-center gap-2.5 sm:gap-3 group shrink-0 min-w-0">
+            <div className="relative h-9 w-9 sm:h-11 sm:w-11 rounded-full p-0.5 bg-gradient-to-tr from-[#C5A059] to-[#002D62] shadow-sm shrink-0 overflow-hidden ring-1 ring-[#C5A059]/40">
               <img
                 src="/fsuu_seal.jpg"
                 alt="FSUU Seal"
                 className="h-full w-full object-cover rounded-full group-hover:scale-105 transition-transform duration-300"
               />
             </div>
-            <div>
-              <div className="flex items-center gap-2.5">
-                <span className="font-bold text-[#002D62] text-lg sm:text-xl tracking-tight font-serif block leading-tight">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <span className="font-bold text-[#002D62] text-sm sm:text-xl tracking-tight font-serif block leading-tight truncate">
                   Urios CyberLearn
                 </span>
-                <span className="text-[10px] uppercase font-mono font-bold px-2 py-0.5 rounded-full bg-[#C5A059]/15 text-[#002D62] border border-[#C5A059]/35">
-                  FSUU CCJE
+                <span className="text-[9px] sm:text-[10px] uppercase font-mono font-bold px-1.5 sm:px-2 py-0.5 rounded-md bg-[#C5A059]/15 text-[#002D62] border border-[#C5A059]/30 shrink-0">
+                  CCJE
                 </span>
               </div>
-              <p className="text-xs text-slate-500 font-mono mt-0.5 hidden sm:block">
-                Cybersecurity &amp; Digital Forensics Learning Platform
+              <p className="text-[10px] sm:text-[11px] text-slate-500 font-sans leading-none mt-0.5 hidden sm:block truncate">
+                Digital Forensics &amp; Cybersecurity Platform
               </p>
             </div>
           </Link>
 
           {/* Quick Nav Links (Desktop) */}
-          <nav className="hidden lg:flex items-center gap-1 xl:gap-2 text-xs xl:text-[13px] font-semibold text-slate-600">
+          <nav className="hidden lg:flex items-center gap-1 xl:gap-2 text-xs font-semibold text-slate-600">
             <a
               href="#dockets"
-              className="px-3 py-2 rounded-xl hover:text-[#002D62] hover:bg-slate-100/90 transition-all flex items-center gap-1.5"
+              className="px-3 py-2 rounded-lg hover:text-[#002D62] hover:bg-slate-100 transition-colors"
             >
-              <FileCheck2 className="h-4 w-4 text-[#002D62]" />
-              <span>Case Dockets</span>
+              Case Dockets
             </a>
             <a
               href="#how-it-works"
-              className="px-3 py-2 rounded-xl hover:text-[#002D62] hover:bg-slate-100/90 transition-all flex items-center gap-1.5"
+              className="px-3 py-2 rounded-lg hover:text-[#002D62] hover:bg-slate-100 transition-colors"
             >
-              <Compass className="h-4 w-4 text-[#002D62]" />
-              <span>How It Works</span>
+              How It Works
             </a>
             <a
               href="#pillars"
-              className="px-3 py-2 rounded-xl hover:text-[#002D62] hover:bg-slate-100/90 transition-all flex items-center gap-1.5"
+              className="px-3 py-2 rounded-lg hover:text-[#002D62] hover:bg-slate-100 transition-colors"
             >
-              <Layers className="h-4 w-4 text-[#002D62]" />
-              <span>Learning Pillars</span>
+              Curriculum Pillars
             </a>
             <a
               href="#tools"
-              className="px-3 py-2 rounded-xl hover:text-[#002D62] hover:bg-slate-100/90 transition-all flex items-center gap-1.5"
+              className="px-3 py-2 rounded-lg hover:text-[#002D62] hover:bg-slate-100 transition-colors"
             >
-              <Cpu className="h-4 w-4 text-[#002D62]" />
-              <span>Forensic Tools</span>
+              Forensic Tools
             </a>
             <a
               href="#frameworks"
-              className="px-3 py-2 rounded-xl hover:text-[#002D62] hover:bg-slate-100/90 transition-all flex items-center gap-1.5"
+              className="px-3 py-2 rounded-lg hover:text-[#002D62] hover:bg-slate-100 transition-colors"
             >
-              <Scale className="h-4 w-4 text-[#002D62]" />
-              <span>Philippine Laws</span>
+              Philippine Laws
             </a>
             <a
               href="#faq"
-              className="px-3 py-2 rounded-xl hover:text-[#002D62] hover:bg-slate-100/90 transition-all flex items-center gap-1.5"
+              className="px-3 py-2 rounded-lg hover:text-[#002D62] hover:bg-slate-100 transition-colors"
             >
-              <HelpCircle className="h-4 w-4 text-[#002D62]" />
-              <span>FAQ</span>
+              FAQ
             </a>
           </nav>
 
           {/* Header Action & Mobile Menu Trigger */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               id="portal-login-btn"
               type="button"
               onClick={() => openAuth("login")}
-              className="inline-flex items-center justify-center bg-gradient-to-r from-[#002D62] to-[#001F44] hover:from-[#001F44] hover:to-[#001530] text-[#C5A059] font-bold text-xs sm:text-sm h-10 sm:h-11 px-5 sm:px-6 rounded-xl shadow-xs gap-2 transition-all hover:scale-[1.02] cursor-pointer border border-[#C5A059]/40 select-none"
+              className="inline-flex items-center justify-center bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] font-bold text-xs sm:text-sm h-9 sm:h-10 px-3 sm:px-5 rounded-xl shadow-xs gap-1.5 sm:gap-2 transition-all hover:scale-[1.02] cursor-pointer border border-[#C5A059]/40 select-none shrink-0"
             >
               <Lock className="h-3.5 w-3.5 text-[#C5A059]" />
-              <span>Login to Portal</span>
+              <span className="hidden xs:inline sm:inline">Login to Portal</span>
+              <span className="xs:hidden">Login</span>
             </button>
 
             {/* Mobile Hamburger Toggle */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden p-2.5 rounded-xl text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200"
+              className="lg:hidden p-2 rounded-xl text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200 shrink-0"
               aria-label="Toggle navigation menu"
             >
-              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              {mobileMenuOpen ? <X className="h-4 w-4 sm:h-5 sm:w-5" /> : <Menu className="h-4 w-4 sm:h-5 sm:w-5" />}
             </button>
           </div>
         </div>
@@ -1209,628 +1196,285 @@ export default function Home() {
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_left,rgba(0,45,98,0.4),transparent_60%)] pointer-events-none" />
         <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none" />
 
-        {/* Hero Content Container: Split 2-Column Grid (Main Banner + Terminal) */}
-        <div className="max-w-[1440px] mx-auto px-6 sm:px-10 py-12 lg:py-16 relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        {/* Hero Content Container: Main Banner */}
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-10 py-8 sm:py-12 lg:py-16 relative z-10 w-full flex justify-center text-center">
           {/* Left Column: Main Banner Content */}
-          <div className="lg:col-span-6 space-y-5 text-left">
+          <div className="max-w-4xl space-y-5 sm:space-y-6 flex flex-col items-center text-center">
             {/* Institutional Accreditation Pill */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#001F44]/80 backdrop-blur-md border border-[#C5A059]/50 text-white shadow-lg text-[11px] font-mono">
-              <span className="flex h-2 w-2 relative">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#001F44]/90 backdrop-blur-md border border-[#C5A059]/40 text-white shadow-md text-[11px] sm:text-xs font-mono max-w-full overflow-hidden">
+              <span className="flex h-2 w-2 relative shrink-0">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#C5A059] opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-[#C5A059]"></span>
               </span>
-              <span className="text-[#DFCA95] font-bold">FSUU CCJE ACADEMIC FORENSICS</span>
-              <span className="text-white/30">•</span>
-              <span className="text-slate-200 font-sans font-medium">BS Criminology</span>
+              <span className="text-[#DFCA95] font-semibold shrink-0">FSUU CCJE</span>
+              <span className="text-white/30 shrink-0">•</span>
+              <span className="text-slate-200 font-sans truncate">Forensic Cyber Range</span>
             </div>
 
             {/* Main Hero Headlines */}
-            <div className="space-y-3">
-              <h1 className="text-2xl sm:text-4xl lg:text-[40px] xl:text-[44px] font-bold tracking-tight text-white font-serif leading-[1.15] drop-shadow-md">
-                Cybersecurity &amp; Digital Forensics Platform for{" "}
+            <div className="space-y-2.5 sm:space-y-3">
+              <h1 className="text-2xl sm:text-4xl lg:text-[42px] xl:text-[46px] font-bold tracking-tight text-white font-serif leading-[1.2] sm:leading-[1.18] drop-shadow-sm">
+                Cybersecurity &amp; Digital Forensics for{" "}
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#DFCA95] via-[#C5A059] to-amber-200">
                   Criminology Students
                 </span>
               </h1>
-              <p className="text-xs sm:text-sm lg:text-[15px] text-slate-200 leading-relaxed font-sans font-normal drop-shadow-xs">
-                The official interactive learning system of Father Saturnino Urios University College of Criminal Justice Education. Master simulated Linux command-line artifact recovery, volatile memory analysis, and statutory case investigation under <strong className="text-amber-300 font-semibold">Republic Act 10175 (Cybercrime Prevention Act)</strong> and <strong className="text-amber-300 font-semibold">Republic Act 10173 (Data Privacy Act)</strong>.
+              <p className="text-xs sm:text-sm lg:text-[15px] text-slate-200 leading-relaxed font-sans max-w-2xl mx-auto">
+                The official hands-on digital investigation platform of Father Saturnino Urios University. Master simulated Linux command-line artifact recovery, memory triage, and court-admissible evidence reporting under <span className="text-amber-300 font-medium">RA 10175</span> and <span className="text-amber-300 font-medium">RA 10173</span>.
               </p>
             </div>
 
-            {/* Single Clear Hero CTA */}
-            <div className="pt-1 flex items-center gap-3">
+            {/* Clear Primary & Secondary CTAs */}
+            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 w-full sm:w-auto">
               <button
                 id="hero-access-btn"
                 type="button"
                 onClick={() => openAuth("login")}
-                className="w-full sm:w-auto inline-flex items-center justify-center bg-gradient-to-r from-[#C5A059] via-amber-400 to-[#C5A059] hover:from-[#b08d48] hover:to-[#c5a059] text-[#001F44] font-bold text-xs sm:text-sm h-11 sm:h-12 px-7 rounded-xl shadow-xl border border-amber-300/40 gap-2 transition-all hover:scale-[1.02] cursor-pointer select-none"
+                className="w-full sm:w-auto inline-flex items-center justify-center bg-gradient-to-r from-[#C5A059] via-amber-400 to-[#C5A059] hover:from-[#b08d48] hover:to-[#c5a059] text-[#001F44] font-bold text-xs sm:text-sm h-11 sm:h-12 px-6 sm:px-7 rounded-xl shadow-lg border border-amber-300/40 gap-2 transition-all hover:scale-[1.02] cursor-pointer"
               >
                 <Lock className="h-4 w-4 text-[#001F44]" />
-                <span>Login to Portal</span>
+                <span>Enter Learning Portal</span>
                 <ArrowRight className="h-4 w-4 text-[#001F44]" />
               </button>
+              <a
+                href="#dockets"
+                className="w-full sm:w-auto inline-flex items-center justify-center bg-white/10 hover:bg-white/15 text-white font-semibold text-xs sm:text-sm h-11 sm:h-12 px-5 rounded-xl border border-white/20 gap-2 transition-colors"
+              >
+                <span>Explore Case Dockets</span>
+                <ChevronRight className="h-4 w-4 text-[#DFCA95]" />
+              </a>
             </div>
 
-            {/* 3 Clean Trust & Compliance Metrics */}
-            <div className="pt-4 border-t border-white/15 grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
-              <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 backdrop-blur-xs space-y-0.5 min-w-0">
-                <div className="text-[9.5px] font-mono text-[#DFCA95] font-bold uppercase tracking-wider flex items-center gap-1">
-                  <Scale className="h-2.5 w-2.5 text-[#C5A059] shrink-0" />
-                  <span className="truncate">PHILIPPINE LAW</span>
-                </div>
-                <div className="font-bold text-white text-xs font-serif truncate">RA 10175 &amp; RA 10173</div>
-                <div className="text-[10px] text-slate-300 truncate">Cybercrime &amp; Privacy Acts</div>
+            {/* Clean Trust & Compliance Bar */}
+            <div className="pt-4 border-t border-white/15 flex flex-col sm:flex-row sm:items-center sm:justify-center gap-2 sm:gap-6 text-xs text-slate-300 font-sans w-full">
+              <div className="flex items-center gap-2">
+                <Scale className="h-4 w-4 text-[#C5A059] shrink-0" />
+                <span>RA 10175 &amp; RA 10173 Statutes</span>
               </div>
-
-              <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 backdrop-blur-xs space-y-0.5 min-w-0">
-                <div className="text-[9.5px] font-mono text-[#DFCA95] font-bold uppercase tracking-wider flex items-center gap-1">
-                  <ShieldCheck className="h-2.5 w-2.5 text-[#C5A059] shrink-0" />
-                  <span className="truncate">DFIR STANDARD</span>
-                </div>
-                <div className="font-bold text-white text-xs font-serif truncate">RFC 3227 &amp; Dual Hash</div>
-                <div className="text-[10px] text-slate-300 truncate">MD5 &amp; SHA-256 Hashes</div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-[#C5A059] shrink-0" />
+                <span>RFC 3227 Dual SHA-256 Hashes</span>
               </div>
-
-              <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 backdrop-blur-xs space-y-0.5 min-w-0">
-                <div className="text-[9.5px] font-mono text-[#DFCA95] font-bold uppercase tracking-wider flex items-center gap-1">
-                  <BookMarked className="h-2.5 w-2.5 text-[#C5A059] shrink-0" />
-                  <span className="truncate">RESEARCH SANS</span>
-                </div>
-                <div className="font-bold text-white text-xs font-serif truncate">Peer-Reviewed DFIR</div>
-                <div className="text-[10px] text-slate-300 truncate">sans.org Reference Vault</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Column: In-Hero Forensic Terminal Simulator (Authentic KaliTerminalWindow Design) */}
-          <div id="terminal-preview" className="scroll-mt-24 lg:col-span-6 space-y-2.5">
-            {/* Terminal Top Switcher Tabs */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <div className="flex items-center gap-2 text-xs font-mono font-bold text-white/90">
-                <div className="h-2 w-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
-                <span className="text-white/80">IN-BROWSER RANGE:</span>
-                <span className="text-[#DFCA95] uppercase font-semibold">
-                  {activeTerminalTab === "ram" ? "CF-01 (RA 10175 RAM)" : activeTerminalTab === "network" ? "CF-02 (RA 10175 PCAP)" : "CF-03 (RA 10173 Privacy)"}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1 p-1 bg-black/40 backdrop-blur-md rounded-xl border border-white/15">
-                <button
-                  type="button"
-                  onClick={() => handleTabChange("ram")}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                    activeTerminalTab === "ram"
-                      ? "bg-[#C5A059] text-[#001F44] shadow-xs font-bold"
-                      : "text-slate-300 hover:text-white"
-                  }`}
-                >
-                  <span className={`h-4 w-4 rounded-full flex items-center justify-center shrink-0 ${activeTerminalTab === "ram" ? "bg-[#001F44]/20" : "bg-white/10"}`}>
-                    <Binary className="h-2.5 w-2.5" />
-                  </span>
-                  <span>Volatile RAM</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTabChange("network")}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                    activeTerminalTab === "network"
-                      ? "bg-[#C5A059] text-[#001F44] shadow-xs font-bold"
-                      : "text-slate-300 hover:text-white"
-                  }`}
-                >
-                  <span className={`h-4 w-4 rounded-full flex items-center justify-center shrink-0 ${activeTerminalTab === "network" ? "bg-[#001F44]/20" : "bg-white/10"}`}>
-                    <Network className="h-2.5 w-2.5" />
-                  </span>
-                  <span>PCAP Traffic</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTabChange("privacy")}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                    activeTerminalTab === "privacy"
-                      ? "bg-[#C5A059] text-[#001F44] shadow-xs font-bold"
-                      : "text-slate-300 hover:text-white"
-                  }`}
-                >
-                  <span className={`h-4 w-4 rounded-full flex items-center justify-center shrink-0 ${activeTerminalTab === "privacy" ? "bg-[#001F44]/20" : "bg-white/10"}`}>
-                    <Lock className="h-2.5 w-2.5" />
-                  </span>
-                  <span>Data Privacy (RA 10173)</span>
-                </button>
-              </div>
-            </div>
-
-            {/* SANS SIFT / Kali Linux Terminal Window (Identical to Student Forensic Terminal Sandbox) */}
-            {isTerminalFullScreen && (
-              <div
-                className="fixed inset-0 bg-black/80 backdrop-blur-md z-40 transition-opacity"
-                onClick={() => setIsTerminalFullScreen(false)}
-              />
-            )}
-
-            <div className={isTerminalFullScreen ? "fixed inset-3 sm:inset-6 md:inset-10 z-50 flex flex-col" : "relative group"}>
-              {!isTerminalFullScreen && (
-                <div className="absolute -inset-1 rounded-2xl bg-gradient-to-r from-[#C5A059]/20 via-cyan-500/15 to-[#002D62]/30 blur-xl opacity-75 group-hover:opacity-100 transition duration-1000 -z-10 pointer-events-none" />
-              )}
-
-              <div className="rounded-xl overflow-hidden border border-slate-800 bg-[#090d14] shadow-2xl flex flex-col font-mono ring-1 ring-slate-800/80 transition-all h-full">
-                {/* 1. Authentic Kali Terminal Window Header Bar */}
-                <div className="h-8 bg-[#0e141f] border-b border-slate-800/80 px-3 flex items-center justify-between select-none shrink-0">
-                  {/* Left: Window Dots, Kali Icon & Title */}
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="flex items-center gap-1.5 mr-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handleClearTerminal}
-                        title="Close / Clear (✕)"
-                        className="h-2.5 w-2.5 rounded-full bg-red-500 hover:brightness-110 inline-block border border-red-600/30 transition-transform active:scale-90 cursor-pointer"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleResetTerminal}
-                        title="Minimize / Reset (_)"
-                        className="h-2.5 w-2.5 rounded-full bg-amber-500 hover:brightness-110 inline-block border border-amber-600/30 transition-transform active:scale-90 cursor-pointer"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setIsTerminalFullScreen(!isTerminalFullScreen)}
-                        title="Maximize (□)"
-                        className="h-2.5 w-2.5 rounded-full bg-emerald-500 hover:brightness-110 inline-block border border-emerald-600/30 transition-transform active:scale-90 cursor-pointer"
-                      />
-                    </div>
-                    <Terminal className="w-3.5 h-3.5 text-[#00e5ff] shrink-0" />
-                    <span className="text-xs font-mono text-slate-300 font-semibold truncate">
-                      student@fsuu-forensics: /evidence/{activeTerminalTab === "ram" ? "cf-01" : activeTerminalTab === "network" ? "cf-02" : "cf-03"} (SIFT Forensic Lab)
-                    </span>
-                  </div>
-
-                  {/* Right: Window Controls (_ □ ✕) & Actions */}
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleCopyTerminalLogs}
-                      title={copiedTerminalLog ? "Copied!" : "Copy Output"}
-                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors text-xs flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedTerminalLog ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClearTerminal}
-                      title="Clear Screen (Ctrl+L)"
-                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsTerminalFullScreen(!isTerminalFullScreen)}
-                      title={isTerminalFullScreen ? "Exit Fullscreen" : "Fullscreen"}
-                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-                    >
-                      {isTerminalFullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                    </button>
-
-                    {/* Classic Linux Window Controls */}
-                    <div className="flex items-center gap-1.5 pl-2 ml-1 border-l border-slate-800">
-                      <button
-                        type="button"
-                        onClick={handleResetTerminal}
-                        title="Reset Session"
-                        className="w-4 h-4 rounded text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center text-[10px] cursor-pointer"
-                      >
-                        _
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsTerminalFullScreen(!isTerminalFullScreen)}
-                        title="Maximize"
-                        className="w-4 h-4 rounded text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center text-[10px] cursor-pointer"
-                      >
-                        □
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleClearTerminal}
-                        title="Clear"
-                        className="w-4 h-4 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 flex items-center justify-center text-[10px] cursor-pointer"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Horizontal Quick Action Pills Bar */}
-                <div className="bg-[#0e141f] px-3 py-1.5 border-b border-slate-800/80 flex items-center gap-1.5 overflow-x-auto text-[10.5px] font-mono scrollbar-none">
-                  <span className="text-slate-500 text-[10px] uppercase font-bold shrink-0 tracking-wider">Quick Run:</span>
-                  {(quickPillsByTab[activeTerminalTab] || []).map((pill, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => runQuickCommand(pill.cmd)}
-                      className="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 transition-colors shrink-0 flex items-center gap-1 cursor-pointer font-mono text-[10.5px]"
-                    >
-                      <Play className="h-2.5 w-2.5 text-[#00e5ff]" />
-                      <span>{pill.label}</span>
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={handleClearTerminal}
-                    className="px-2 py-0.5 rounded bg-slate-800/60 hover:bg-slate-700 text-slate-400 hover:text-rose-300 border border-slate-700/40 transition-colors shrink-0 flex items-center gap-1 cursor-pointer ml-auto text-[10.5px]"
-                  >
-                    <RotateCcw className="h-2.5 w-2.5" />
-                    <span>clear</span>
-                  </button>
-                </div>
-
-                {/* 3. Pure Terminal Viewport with Authentic Kali Linux Prompts & Formatting */}
-                <div
-                  className="relative flex-1 min-h-0 flex flex-col bg-[#080c14] overflow-hidden"
-                  onClick={() => terminalInputRef.current?.focus()}
-                >
-                  <div
-                    ref={terminalScrollRef}
-                    className={`relative z-10 flex-1 p-4 sm:p-5 space-y-2 overflow-y-auto text-xs sm:text-sm leading-relaxed selection:bg-[#1793d1]/40 selection:text-white font-mono ${
-                      isTerminalFullScreen ? "min-h-[420px]" : "min-h-[260px] max-h-[340px]"
-                    }`}
-                  >
-                    {terminalHistory.map((item, idx) => {
-                      if (item.type === "cmd") {
-                        return (
-                          <div key={idx} className="font-mono text-xs sm:text-sm leading-snug select-text">
-                            <div className="text-[#00e5ff] font-bold select-none leading-tight flex items-center gap-0.5">
-                              <span>┌──(</span>
-                              <span className="text-[#1793d1]">{item.user || "student"}㉿{item.host || "fsuu-forensics"}</span>
-                              <span>)-[</span>
-                              <span className="text-white">{item.path || `/evidence/${activeTerminalTab === "ram" ? "cf-01" : activeTerminalTab === "network" ? "cf-02" : "cf-03"}`}</span>
-                              <span>]</span>
-                            </div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <span className="text-[#00e5ff] font-bold select-none text-xs sm:text-sm">└─$</span>
-                              <span className="text-white font-medium">{item.text}</span>
-                            </div>
-                          </div>
-                        );
-                      }
-                      if (item.type === "flag") {
-                        return (
-                          <div
-                            key={idx}
-                            className="my-2 p-3 rounded-xl bg-amber-950/40 border border-amber-500/50 shadow-md ring-1 ring-amber-400/30 font-mono"
-                          >
-                            <div className="text-amber-400 text-xs uppercase tracking-widest font-bold flex items-center gap-1.5 mb-1">
-                              <Award className="w-4 h-4 text-amber-400 animate-bounce" />
-                              <span>Forensic Evidence Flag Discovered</span>
-                              <span className="ml-auto px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono border border-amber-500/30">
-                                SOLVED
-                              </span>
-                            </div>
-                            <pre className="text-amber-200 font-mono text-xs sm:text-sm font-bold whitespace-pre-wrap select-all tracking-wide">
-                              {item.text}
-                            </pre>
-                          </div>
-                        );
-                      }
-                      if (item.type === "verified") {
-                        return (
-                          <div key={idx} className="my-1.5 px-3 py-1.5 rounded-lg bg-emerald-950/30 border border-emerald-800/50 text-emerald-300 font-mono text-xs select-text whitespace-pre-wrap font-medium flex items-start gap-2 shadow-xs">
-                            <span className="text-emerald-400 font-bold shrink-0">✔</span>
-                            <span className="flex-1">{item.text}</span>
-                          </div>
-                        );
-                      }
-                      if (item.type === "comment") {
-                        return (
-                          <div key={idx} className="my-1 px-3 py-1.5 rounded-lg bg-cyan-950/30 border border-cyan-800/50 text-cyan-300 font-mono text-xs select-text whitespace-pre-wrap flex items-start gap-2 shadow-xs">
-                            <span className="text-cyan-400 font-bold shrink-0">ℹ</span>
-                            <span className="flex-1">{item.text}</span>
-                          </div>
-                        );
-                      }
-                      if (item.type === "table") {
-                        return (
-                          <div key={idx} className="text-slate-200 text-xs bg-[#0b101b] p-2.5 rounded-lg border border-slate-800 overflow-x-auto font-mono my-1.5 shadow-inner">
-                            <div className="text-slate-400 whitespace-pre font-mono text-[10.5px] pb-1 border-b border-slate-800/80 mb-1">{item.header}</div>
-                            <div className="text-rose-400 font-bold whitespace-pre font-mono text-[10.5px]">{item.row}</div>
-                          </div>
-                        );
-                      }
-                      return (
-                        <pre key={idx} className="text-slate-200 whitespace-pre-wrap font-mono text-xs sm:text-sm leading-relaxed select-text font-normal">
-                          {item.text}
-                        </pre>
-                      );
-                    })}
-
-                    {/* Active Authentic Kali Linux Prompt Line (Integrated inside viewport) */}
-                    <form
-                      onSubmit={handleCliSubmit}
-                      className="pt-1 font-mono text-xs sm:text-sm select-text"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        terminalInputRef.current?.focus();
-                      }}
-                    >
-                      {/* Kali Line 1: User, Host, Path */}
-                      <div className="text-[#00e5ff] font-bold select-none leading-tight flex items-center gap-0.5">
-                        <span>┌──(</span>
-                        <span className="text-[#1793d1]">student㉿fsuu-forensics</span>
-                        <span>)-[</span>
-                        <span className="text-white">
-                          /evidence/{activeTerminalTab === "ram" ? "cf-01" : activeTerminalTab === "network" ? "cf-02" : "cf-03"}
-                        </span>
-                        <span>]</span>
-                      </div>
-
-                      {/* Kali Line 2: Caret & Input Line */}
-                      <div className="flex items-center gap-2 mt-0.5 relative text-xs sm:text-sm">
-                        <span className="text-[#00e5ff] font-bold select-none text-sm shrink-0">
-                          └─$
-                        </span>
-                        <div className="relative flex-1 flex items-center min-w-0">
-                          <input
-                            ref={terminalInputRef}
-                            type="text"
-                            value={terminalInput}
-                            onChange={(e) => setTerminalInput(e.target.value)}
-                            onKeyDown={handleTerminalKeyDown}
-                            placeholder="type command (e.g. pslist, sha256sum, cat flag, help)..."
-                            className="w-full bg-transparent text-white font-mono focus:outline-none text-xs sm:text-sm caret-[#00e5ff] relative z-10 placeholder:text-slate-600"
-                            autoComplete="off"
-                            autoCorrect="off"
-                            autoCapitalize="off"
-                            spellCheck="false"
-                          />
-                        </div>
-                      </div>
-                    </form>
-                  </div>
-                </div>
-
-                {/* 4. Bottom Keyboard Shortcut & Session Status Bar */}
-                <div className="h-7 bg-[#06090f] border-t border-slate-800/80 px-3 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none shrink-0">
-                  <div className="flex items-center gap-3 overflow-x-auto py-0.5 scrollbar-none">
-                    <div className="flex items-center gap-1">
-                      <kbd className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[9px] text-[#00e5ff]">Tab</kbd>
-                      <span className="text-[10px] text-slate-400">Complete</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <kbd className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[9px] text-[#00e5ff]">Ctrl+L</kbd>
-                      <span className="text-[10px] text-slate-400">Clear</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <kbd className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[9px] text-[#00e5ff]">↑ ↓</kbd>
-                      <span className="text-[10px] text-slate-400">History</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 pl-2 shrink-0 text-[10px]">
-                    <span className="text-slate-500">Session:</span>
-                    <span className="font-semibold text-slate-300">DFIR-RJRQ-HYB2</span>
-                    <span className="text-slate-700 hidden sm:inline">•</span>
-                    <span className="text-[#DFCA95] font-semibold hidden sm:inline">
-                      {activeTerminalTab === "ram" ? "Docket CF-01" : activeTerminalTab === "network" ? "Docket CF-02" : "Docket CF-03"}
-                    </span>
-                    <span className="text-slate-700 hidden sm:inline">•</span>
-                    <span className="text-emerald-400 font-semibold hidden sm:inline">+350 XP</span>
-                  </div>
-                </div>
+              <div className="flex items-center gap-2">
+                <BookMarked className="h-4 w-4 text-[#C5A059] shrink-0" />
+                <span>CHED CMO Compliant • 5Es Assessments</span>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 4. PLATFORM CAPABILITIES & STATS TICKER (Crisp White Base) */}
-      <section className="bg-white border-b border-slate-200 py-8 px-6">
-        <div className="max-w-7xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-6 text-left">
-          <div className="flex items-start gap-3.5 p-3 rounded-xl hover:bg-slate-50 transition-colors">
-            <div className="p-2.5 rounded-xl bg-[#002D62]/10 text-[#002D62] shrink-0">
-              <Terminal className="h-5 w-5" />
+      {/* 4. PLATFORM CAPABILITIES & STATS TICKER */}
+      <section className="bg-white border-b border-slate-200 py-8 sm:py-10 px-4 sm:px-10">
+        <div className="max-w-[1440px] mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-8">
+          <div className="flex items-start gap-3.5 p-2 sm:p-3 rounded-2xl hover:bg-slate-50 transition-colors">
+            <div className="p-3 rounded-xl bg-[#002D62]/10 text-[#002D62] shrink-0">
+              <Terminal className="h-6 w-6" />
             </div>
-            <div>
-              <div className="text-lg font-bold font-serif text-[#002D62]">100% In-Browser</div>
-              <div className="text-xs text-slate-600 font-medium">Zero-Install Sandboxing</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Runs directly on client hardware</div>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-3.5 p-3 rounded-xl hover:bg-slate-50 transition-colors">
-            <div className="p-2.5 rounded-xl bg-[#002D62]/10 text-[#002D62] shrink-0">
-              <Scale className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-lg font-bold font-serif text-[#002D62]">23 Crime Provisions</div>
-              <div className="text-xs text-slate-600 font-medium">Philippine Statutory Corpus</div>
-              <div className="text-[11px] text-slate-500 mt-0.5 font-semibold text-[#002D62]">Republic Act 10175 &amp; RA 10173</div>
+            <div className="min-w-0">
+              <div className="text-2xl sm:text-3xl font-bold font-serif text-[#002D62] tracking-tight">100%</div>
+              <div className="text-xs sm:text-sm font-bold text-slate-800 font-sans">In-Browser Sandboxing</div>
+              <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">Zero-install client-side forensic CLI</p>
             </div>
           </div>
 
-          <div className="flex items-start gap-3.5 p-3 rounded-xl hover:bg-slate-50 transition-colors">
-            <div className="p-2.5 rounded-xl bg-[#002D62]/10 text-[#002D62] shrink-0">
-              <FileCheck2 className="h-5 w-5" />
+          <div className="flex items-start gap-3.5 p-2 sm:p-3 rounded-2xl hover:bg-slate-50 transition-colors">
+            <div className="p-3 rounded-xl bg-[#002D62]/10 text-[#002D62] shrink-0">
+              <Scale className="h-6 w-6" />
             </div>
-            <div>
-              <div className="text-lg font-bold font-serif text-[#002D62]">A.M. 17-11-03-SC</div>
-              <div className="text-xs text-slate-600 font-medium">Supreme Court Warrants</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">WDCD, WICD, &amp; WSSECD protocols</div>
+            <div className="min-w-0">
+              <div className="text-2xl sm:text-3xl font-bold font-serif text-[#002D62] tracking-tight">23 Provisions</div>
+              <div className="text-xs sm:text-sm font-bold text-slate-800 font-sans">Philippine Legal Corpus</div>
+              <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">Mapped to RA 10175 &amp; RA 10173 statutes</p>
             </div>
           </div>
 
-          <div className="flex items-start gap-3.5 p-3 rounded-xl hover:bg-slate-50 transition-colors">
-            <div className="p-2.5 rounded-xl bg-[#002D62]/10 text-[#002D62] shrink-0">
-              <Fingerprint className="h-5 w-5" />
+          <div className="flex items-start gap-3.5 p-2 sm:p-3 rounded-2xl hover:bg-slate-50 transition-colors">
+            <div className="p-3 rounded-xl bg-[#002D62]/10 text-[#002D62] shrink-0">
+              <FileCheck2 className="h-6 w-6" />
             </div>
-            <div>
-              <div className="text-lg font-bold font-serif text-[#002D62]">Dual Hash Integrity</div>
-              <div className="text-xs text-slate-600 font-medium">RFC 3227 Chain of Custody</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Real-time SHA-256 verification</div>
+            <div className="min-w-0">
+              <div className="text-2xl sm:text-3xl font-bold font-serif text-[#002D62] tracking-tight">SC Warrants</div>
+              <div className="text-xs sm:text-sm font-bold text-slate-800 font-sans">A.M. 17-11-03-SC Rules</div>
+              <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">Authentic WDCD &amp; WICD court templates</p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3.5 p-2 sm:p-3 rounded-2xl hover:bg-slate-50 transition-colors">
+            <div className="p-3 rounded-xl bg-[#002D62]/10 text-[#002D62] shrink-0">
+              <Fingerprint className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-2xl sm:text-3xl font-bold font-serif text-[#002D62] tracking-tight">Dual Hash</div>
+              <div className="text-xs sm:text-sm font-bold text-slate-800 font-sans">RFC 3227 Chain of Custody</div>
+              <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">Real-time SHA-256 &amp; MD5 certification</p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 5. CASE INVESTIGATION DOCKETS & EVIDENCE WORKFLOW (60% White Base) */}
-      <section id="dockets" className="scroll-mt-24 py-16 px-6 bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto space-y-10">
-          <div className="text-center space-y-3 max-w-2xl mx-auto">
+      {/* 5. CASE INVESTIGATION DOCKETS & EVIDENCE WORKFLOW */}
+      <section id="dockets" className="scroll-mt-24 py-12 sm:py-16 px-4 sm:px-10 bg-[#F8F9FA] border-b border-slate-200">
+        <div className="max-w-[1440px] mx-auto space-y-8 sm:space-y-10">
+          <div className="text-center space-y-2.5 sm:space-y-3 max-w-2xl mx-auto">
             <Badge className="bg-[#002D62]/10 text-[#002D62] border-[#002D62]/20 text-xs font-mono font-bold">
               INVESTIGATION WORKSPACE
             </Badge>
             <h2 className="text-2xl sm:text-4xl font-bold font-serif text-[#002D62]">
               Case Dockets &amp; Evidence Workflows
             </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
               Every simulated laboratory case presents criminology students with realistic digital crime artifacts, statutory charges, investigation checklists, and court-admissible deliverables.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
             {/* Docket 1 */}
-            <div className="bg-[#F8F9FA] border border-slate-200 rounded-2xl p-6 space-y-4 hover:border-[#002D62] transition-all hover:shadow-md shadow-xs flex flex-col justify-between">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 space-y-4 sm:space-y-5 hover:border-[#002D62] transition-all hover:shadow-lg shadow-xs flex flex-col justify-between">
+              <div className="space-y-3 sm:space-y-4">
+                <div className="flex items-center justify-between gap-2">
                   <Badge className="bg-[#002D62] text-[#C5A059] font-bold font-mono text-xs px-2.5 py-0.5">
                     DOCKET CF-01
                   </Badge>
-                  <span className="text-[11px] font-mono font-bold text-slate-500">RA 10175 Sec. 4(a)(1)</span>
+                  <span className="text-[10px] sm:text-[11px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded truncate">RA 10175 Sec. 4(a)(1)</span>
                 </div>
-                <h3 className="text-base font-bold font-serif text-[#002D62]">
+                <h3 className="text-base sm:text-lg font-bold font-serif text-[#002D62]">
                   Operation Nightfall: Corporate Memory Breach
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   Suspect compromised database servers via remote credential reuse. First responders secured volatile RAM. Student investigator inspects memory dump, identifies active malware beacon process, and recovers flag.
                 </p>
-                <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5 text-xs text-slate-600">
-                  <div className="text-[10.5px] font-mono text-[#002D62] font-bold uppercase tracking-wider">CHECKLIST</div>
-                  <div className="flex items-center gap-2 text-emerald-700">
-                    <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span>Dual SHA-256 hash validation</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-emerald-700">
-                    <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span>Volatility <code className="text-[10px] bg-slate-100 px-1 py-0.5 rounded">pslist</code> process triage</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-amber-800">
-                    <Check className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    <span>Extract beacon payload from PID 3824</span>
-                  </div>
+                <div className="pt-2 space-y-2">
+                  <div className="text-[10.5px] font-mono text-slate-500 font-bold uppercase tracking-wider">Investigation Tasks:</div>
+                  <ul className="space-y-1.5 text-xs text-slate-600">
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <span>Dual SHA-256 hash validation</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <span>Volatility <code className="text-[11px] font-mono bg-slate-100 text-slate-800 px-1 py-0.5 rounded border border-slate-200">pslist</code> process triage</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                      <span>Extract beacon payload from PID 3824</span>
+                    </li>
+                  </ul>
                 </div>
               </div>
-              <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="pt-4 border-t border-slate-100 space-y-3">
                 <div className="flex items-center justify-between text-xs font-mono text-slate-500">
-                  <span>XP: <strong className="text-[#002D62] font-bold">+350 XP</strong></span>
+                  <span>Reward: <strong className="text-[#002D62] font-bold">+350 XP</strong></span>
                   <span>Badge: <strong className="text-[#C5A059] font-bold">RAM Examiner</strong></span>
                 </div>
                 <button
                   type="button"
                   onClick={() => launchDocketSimulation("ram", "vol.py pslist")}
-                  className="w-full py-2 px-3 rounded-xl bg-[#002D62]/5 hover:bg-[#002D62] text-[#002D62] hover:text-[#C5A059] font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-[#002D62]/15 hover:border-[#002D62] shadow-xs group select-none"
+                  className="w-full py-2.5 px-3 rounded-xl bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs select-none"
                 >
-                  <Terminal className="h-3.5 w-3.5 text-[#C5A059] group-hover:scale-110 transition-transform" />
-                  <span>Simulate in Terminal</span>
-                  <ArrowRight className="h-3.5 w-3.5 ml-auto text-slate-400 group-hover:text-[#C5A059] group-hover:translate-x-0.5 transition-all" />
+                  <Terminal className="h-3.5 w-3.5 text-[#C5A059]" />
+                  <span>Launch in Forensic Terminal</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-[#C5A059]" />
                 </button>
               </div>
             </div>
 
             {/* Docket 2 */}
-            <div className="bg-[#F8F9FA] border border-slate-200 rounded-2xl p-6 space-y-4 hover:border-[#002D62] transition-all hover:shadow-md shadow-xs flex flex-col justify-between">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 space-y-4 sm:space-y-5 hover:border-[#002D62] transition-all hover:shadow-lg shadow-xs flex flex-col justify-between">
+              <div className="space-y-3 sm:space-y-4">
+                <div className="flex items-center justify-between gap-2">
                   <Badge className="bg-[#002D62] text-[#C5A059] font-bold font-mono text-xs px-2.5 py-0.5">
                     DOCKET CF-02
                   </Badge>
-                  <span className="text-[11px] font-mono font-bold text-slate-500">RA 10175 Sec. 4(a)(2)</span>
+                  <span className="text-[10px] sm:text-[11px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded truncate">RA 10175 Sec. 4(a)(2)</span>
                 </div>
-                <h3 className="text-base font-bold font-serif text-[#002D62]">
+                <h3 className="text-base sm:text-lg font-bold font-serif text-[#002D62]">
                   Operation DeepPacket: C2 Data Exfiltration
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   Covert HTTP POST streams detected leaving municipal network. Student investigator uses in-browser tcpdump and tshark regex filtering to decode base64 exfiltrated evidence string.
                 </p>
-                <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5 text-xs text-slate-600">
-                  <div className="text-[10.5px] font-mono text-[#002D62] font-bold uppercase tracking-wider">CHECKLIST</div>
-                  <div className="flex items-center gap-2 text-emerald-700">
-                    <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span>Filter outbound TCP SYN packets</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-emerald-700">
-                    <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span>Reconstruct tshark HTTP payloads</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-amber-800">
-                    <Check className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    <span>Decode base64 C2 exfiltration key</span>
-                  </div>
+                <div className="pt-2 space-y-2">
+                  <div className="text-[10.5px] font-mono text-slate-500 font-bold uppercase tracking-wider">Investigation Tasks:</div>
+                  <ul className="space-y-1.5 text-xs text-slate-600">
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <span>Filter outbound TCP SYN packets</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <span>Reconstruct tshark HTTP payloads</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                      <span>Decode base64 C2 exfiltration key</span>
+                    </li>
+                  </ul>
                 </div>
               </div>
-              <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="pt-4 border-t border-slate-100 space-y-3">
                 <div className="flex items-center justify-between text-xs font-mono text-slate-500">
-                  <span>XP: <strong className="text-[#002D62] font-bold">+400 XP</strong></span>
+                  <span>Reward: <strong className="text-[#002D62] font-bold">+400 XP</strong></span>
                   <span>Badge: <strong className="text-[#C5A059] font-bold">PCAP Analyst</strong></span>
                 </div>
                 <button
                   type="button"
                   onClick={() => launchDocketSimulation("network", "tshark -r traffic.pcap")}
-                  className="w-full py-2 px-3 rounded-xl bg-[#002D62]/5 hover:bg-[#002D62] text-[#002D62] hover:text-[#C5A059] font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-[#002D62]/15 hover:border-[#002D62] shadow-xs group select-none"
+                  className="w-full py-2.5 px-3 rounded-xl bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs select-none"
                 >
-                  <Terminal className="h-3.5 w-3.5 text-[#C5A059] group-hover:scale-110 transition-transform" />
-                  <span>Simulate in Terminal</span>
-                  <ArrowRight className="h-3.5 w-3.5 ml-auto text-slate-400 group-hover:text-[#C5A059] group-hover:translate-x-0.5 transition-all" />
+                  <Terminal className="h-3.5 w-3.5 text-[#C5A059]" />
+                  <span>Launch in Forensic Terminal</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-[#C5A059]" />
                 </button>
               </div>
             </div>
 
             {/* Docket 3 */}
-            <div className="bg-[#F8F9FA] border border-slate-200 rounded-2xl p-6 space-y-4 hover:border-[#002D62] transition-all hover:shadow-md shadow-xs flex flex-col justify-between">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 space-y-4 sm:space-y-5 hover:border-[#002D62] transition-all hover:shadow-lg shadow-xs flex flex-col justify-between">
+              <div className="space-y-3 sm:space-y-4">
+                <div className="flex items-center justify-between gap-2">
                   <Badge className="bg-[#002D62] text-[#C5A059] font-bold font-mono text-xs px-2.5 py-0.5">
                     DOCKET CF-03
                   </Badge>
-                  <span className="text-[11px] font-mono font-bold text-[#002D62] bg-[#002D62]/10 px-2 py-0.5 rounded">RA 10173 Sec. 25 &amp; 29</span>
+                  <span className="text-[10px] sm:text-[11px] font-mono font-bold text-[#002D62] bg-[#002D62]/10 px-2 py-0.5 rounded truncate">RA 10173 Sec. 25 &amp; 29</span>
                 </div>
-                <h3 className="text-base font-bold font-serif text-[#002D62]">
+                <h3 className="text-base sm:text-lg font-bold font-serif text-[#002D62]">
                   Operation DataVault: Sensitive Personal Data Breach
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   Seized unencrypted database dump containing citizen personal identification records. Student carves SSS, TIN, and PhilHealth numbers to substantiate Data Privacy Act violations and NPC Circular 16-03 breach notification.
                 </p>
-                <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5 text-xs text-slate-600">
-                  <div className="text-[10.5px] font-mono text-[#002D62] font-bold uppercase tracking-wider">CHECKLIST</div>
-                  <div className="flex items-center gap-2 text-emerald-700">
-                    <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span>Carve citizen PII &amp; SSS/TIN records</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-emerald-700">
-                    <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span>Verify unauthorized access timestamp disparity</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-amber-800">
-                    <Check className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    <span>72-Hour NPC Notification Audit Deliverable</span>
-                  </div>
+                <div className="pt-2 space-y-2">
+                  <div className="text-[10.5px] font-mono text-slate-500 font-bold uppercase tracking-wider">Investigation Tasks:</div>
+                  <ul className="space-y-1.5 text-xs text-slate-600">
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <span>Carve citizen PII &amp; SSS/TIN records</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <span>Verify unauthorized access timestamp disparity</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                      <span>72-Hour NPC Notification Audit Deliverable</span>
+                    </li>
+                  </ul>
                 </div>
               </div>
-              <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="pt-4 border-t border-slate-100 space-y-3">
                 <div className="flex items-center justify-between text-xs font-mono text-slate-500">
-                  <span>XP: <strong className="text-[#002D62] font-bold">+450 XP</strong></span>
+                  <span>Reward: <strong className="text-[#002D62] font-bold">+450 XP</strong></span>
                   <span>Badge: <strong className="text-[#C5A059] font-bold">Data Privacy Auditor</strong></span>
                 </div>
                 <button
                   type="button"
                   onClick={() => launchDocketSimulation("privacy", "sha256sum sensitive_pii_dump.sql")}
-                  className="w-full py-2 px-3 rounded-xl bg-[#002D62]/5 hover:bg-[#002D62] text-[#002D62] hover:text-[#C5A059] font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-[#002D62]/15 hover:border-[#002D62] shadow-xs group select-none"
+                  className="w-full py-2.5 px-3 rounded-xl bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs select-none"
                 >
-                  <Terminal className="h-3.5 w-3.5 text-[#C5A059] group-hover:scale-110 transition-transform" />
-                  <span>Simulate in Terminal</span>
-                  <ArrowRight className="h-3.5 w-3.5 ml-auto text-slate-400 group-hover:text-[#C5A059] group-hover:translate-x-0.5 transition-all" />
+                  <Terminal className="h-3.5 w-3.5 text-[#C5A059]" />
+                  <span>Launch in Forensic Terminal</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-[#C5A059]" />
                 </button>
               </div>
             </div>
@@ -1838,9 +1482,9 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 5.5 INTERACTIVE EVIDENCE VERIFICATION WORKBENCH (Live In-Browser Cryptographic Triage) */}
-      <section className="py-12 px-6 bg-[#F8F9FA] border-b border-slate-200">
-        <div className="max-w-7xl mx-auto space-y-6">
+      {/* 5.5 INTERACTIVE EVIDENCE VERIFICATION WORKBENCH */}
+      <section className="py-12 sm:py-14 px-4 sm:px-10 bg-white border-b border-slate-200">
+        <div className="max-w-[1440px] mx-auto space-y-6">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#002D62]/10 text-[#002D62] text-xs font-mono font-bold">
@@ -1856,38 +1500,38 @@ export default function Home() {
             </div>
 
             {/* Evidence Sample Selector Chips */}
-            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white rounded-xl border border-slate-200 shadow-xs">
+            <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200 shadow-xs overflow-x-auto scrollbar-none max-w-full">
               <button
                 type="button"
                 onClick={() => setEvidencePreset("ram")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                   evidencePreset === "ram" ? "bg-[#002D62] text-white shadow-xs font-bold" : "text-slate-600 hover:text-[#002D62]"
                 }`}
               >
-                Volatile RAM (CF-01 • RA 10175)
+                Volatile RAM (CF-01)
               </button>
               <button
                 type="button"
                 onClick={() => setEvidencePreset("pcap")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                   evidencePreset === "pcap" ? "bg-[#002D62] text-white shadow-xs font-bold" : "text-slate-600 hover:text-[#002D62]"
                 }`}
               >
-                PCAP Stream (CF-02 • RA 10175)
+                PCAP Stream (CF-02)
               </button>
               <button
                 type="button"
                 onClick={() => setEvidencePreset("privacy")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                   evidencePreset === "privacy" ? "bg-[#002D62] text-white shadow-xs font-bold" : "text-slate-600 hover:text-[#002D62]"
                 }`}
               >
-                Data Privacy DB (CF-03 • RA 10173)
+                Data Privacy DB (CF-03)
               </button>
               <button
                 type="button"
                 onClick={() => setEvidencePreset("custom")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                   evidencePreset === "custom" ? "bg-[#C5A059] text-[#001F44] font-bold shadow-xs" : "text-slate-600 hover:text-[#002D62]"
                 }`}
               >
@@ -1897,44 +1541,44 @@ export default function Home() {
           </div>
 
           {/* Workbench Display Card */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
+          <div className="bg-[#F8F9FA] rounded-2xl border border-slate-200 p-4 sm:p-7 shadow-xs space-y-4">
             {evidencePreset === "custom" && (
               <div className="space-y-1.5 animate-in fade-in-50 duration-200">
                 <label className="text-xs font-semibold text-[#002D62]">Enter Custom Evidence Filename or Seizure String:</label>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     type="text"
                     value={customEvidenceText}
                     onChange={(e) => setCustomEvidenceText(e.target.value)}
                     placeholder="e.g. seized_storage_sector0.dd"
-                    className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono focus:outline-none focus:border-[#002D62]"
+                    className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono focus:outline-none focus:border-[#002D62] bg-white"
                   />
                   <button
                     type="button"
                     onClick={() => setCustomEvidenceText(`evidence_${Date.now().toString().slice(-4)}.raw`)}
-                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-xs font-mono text-slate-700 flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <RefreshCw className="h-3 w-3" />
-                    Randomize
+                    <span>Randomize</span>
                   </button>
                 </div>
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
-              <div className="p-3.5 rounded-xl bg-[#F8F9FA] border border-slate-200 space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-1">
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-1">
                 <div className="text-[10px] font-mono font-bold text-slate-500 uppercase tracking-wider">SEIZED ARTIFACT</div>
                 <div className="text-xs font-bold text-[#002D62] font-mono truncate">{getActiveEvidence().name}</div>
                 <div className="text-[11px] text-slate-600">{getActiveEvidence().size}</div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#F8F9FA] border border-slate-200 space-y-1">
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-1">
                 <div className="text-[10px] font-mono font-bold text-slate-500 uppercase tracking-wider">INVESTIGATION CASE</div>
                 <div className="text-xs font-bold text-[#002D62] truncate">{getActiveEvidence().docket}</div>
                 <div className="text-[11px] text-[#C5A059] font-medium">{getActiveEvidence().statute}</div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#F8F9FA] border border-slate-200 space-y-1">
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-1">
                 <div className="text-[10px] font-mono font-bold text-slate-500 uppercase tracking-wider">CUSTODY OFFICER</div>
                 <div className="text-xs font-bold text-slate-800 truncate">{getActiveEvidence().officer}</div>
                 <div className="text-[11px] text-slate-600">RFC 3227 Certified Triage</div>
@@ -1951,26 +1595,26 @@ export default function Home() {
             </div>
 
             {/* Cryptographic Hashes Container */}
-            <div className="p-4 rounded-xl bg-[#001530] text-white font-mono space-y-3">
+            <div className="p-3.5 sm:p-4 rounded-xl bg-[#001530] text-white font-mono space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <div className="flex items-center gap-2 text-xs text-[#DFCA95] font-bold">
-                  <Fingerprint className="h-4 w-4 text-[#C5A059]" />
-                  <span>CRYPTOGRAPHIC DUAL HASH PAIR (RFC 3227)</span>
+                  <Fingerprint className="h-4 w-4 text-[#C5A059] shrink-0" />
+                  <span className="truncate">CRYPTOGRAPHIC DUAL HASH PAIR (RFC 3227)</span>
                 </div>
                 <button
                   type="button"
                   onClick={copyHashCertificate}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[#DFCA95] text-[11px] font-sans font-semibold transition-colors cursor-pointer self-start sm:self-auto border border-white/15"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[#DFCA95] text-xs font-sans font-semibold transition-colors cursor-pointer self-start sm:self-auto border border-white/15 shrink-0"
                 >
                   {copiedHash ? (
                     <>
-                      <Check className="h-3 w-3 text-emerald-400" />
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
                       <span className="text-emerald-400">Certificate Copied!</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3 w-3" />
-                      <span>Copy Judicial Certificate</span>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy Certificate</span>
                     </>
                   )}
                 </button>
@@ -1992,8 +1636,8 @@ export default function Home() {
       </section>
 
       {/* 6. HOW IT WORKS: THE 4-STEP FORENSIC INVESTIGATION LIFECYCLE */}
-      <section id="how-it-works" className="scroll-mt-24 py-16 px-6 bg-[#F8F9FA] border-b border-slate-200">
-        <div className="max-w-7xl mx-auto space-y-10">
+      <section id="how-it-works" className="scroll-mt-24 py-16 px-6 sm:px-10 bg-[#F8F9FA] border-b border-slate-200">
+        <div className="max-w-[1440px] mx-auto space-y-10">
           <div className="text-center space-y-3 max-w-2xl mx-auto">
             <Badge className="bg-[#002D62]/10 text-[#002D62] border-[#002D62]/20 text-xs font-mono font-bold">
               STUDENT LEARNING JOURNEY
@@ -2006,7 +1650,7 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3 shadow-xs hover:border-[#002D62] transition-all relative">
               <div className="text-3xl font-serif font-bold text-[#C5A059]">01</div>
               <h3 className="font-bold font-serif text-[#002D62] text-base">Volatile Acquisition</h3>
@@ -2054,9 +1698,9 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 7. THREE CORE LEARNING PILLARS (Clean White Cards on #F8F9FA, No CHED 60/40) */}
-      <section id="pillars" className="scroll-mt-24 py-16 px-6 bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto space-y-10">
+      {/* 7. THREE CORE LEARNING PILLARS */}
+      <section id="pillars" className="scroll-mt-24 py-16 px-6 sm:px-10 bg-white border-b border-slate-200">
+        <div className="max-w-[1440px] mx-auto space-y-10">
           <div className="text-center space-y-3 max-w-2xl mx-auto">
             <Badge className="bg-[#002D62]/10 text-[#002D62] border-[#002D62]/20 text-xs font-mono font-bold">
               ACADEMIC CURRICULUM
@@ -2069,9 +1713,9 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
             {/* Pillar 1 */}
-            <div className="bg-[#F8F9FA] border border-slate-200 rounded-2xl p-6 space-y-4 hover:border-[#002D62] transition-all hover:shadow-md shadow-xs flex flex-col justify-between">
+            <div className="bg-[#F8F9FA] border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-4 hover:border-[#002D62] transition-all hover:shadow-md shadow-xs flex flex-col justify-between">
               <div className="space-y-3">
                 <div className="h-11 w-11 rounded-xl bg-[#002D62]/10 text-[#002D62] flex items-center justify-center border border-[#002D62]/20">
                   <Terminal className="h-5 w-5" />
@@ -2083,24 +1727,24 @@ export default function Home() {
                   100% in-browser Linux command terminal simulating Volatility RAM analysis, hex carving, grep regex triage, and hash integrity checking without requiring server virtualization or software setup.
                 </p>
               </div>
-              <ul className="space-y-1.5 text-xs text-slate-600 pt-3 border-t border-slate-200">
+              <ul className="space-y-2 text-xs text-slate-600 pt-3 border-t border-slate-200">
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-[#C5A059] shrink-0" />
                   <span>Volatile RAM memory extraction</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-[#C5A059] shrink-0" />
                   <span>Malware process injection detection</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-[#C5A059] shrink-0" />
                   <span>Interactive flag verification engine</span>
                 </li>
               </ul>
             </div>
 
             {/* Pillar 2 */}
-            <div className="bg-[#F8F9FA] border border-slate-200 rounded-2xl p-6 space-y-4 hover:border-[#002D62] transition-all hover:shadow-md shadow-xs flex flex-col justify-between">
+            <div className="bg-[#F8F9FA] border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-4 hover:border-[#002D62] transition-all hover:shadow-md shadow-xs flex flex-col justify-between">
               <div className="space-y-3">
                 <div className="h-11 w-11 rounded-xl bg-[#002D62]/10 text-[#002D62] flex items-center justify-center border border-[#002D62]/20">
                   <Scale className="h-5 w-5" />
@@ -2112,47 +1756,47 @@ export default function Home() {
                   Court-admissible case investigation dockets directly mapped to Republic Act 10175 (Cybercrime Prevention Act), Republic Act 10173 (Data Privacy Act), and the Rule on Cybercrime Warrants (A.M. No. 17-11-03-SC).
                 </p>
               </div>
-              <ul className="space-y-1.5 text-xs text-slate-600 pt-3 border-t border-slate-200">
+              <ul className="space-y-2 text-xs text-slate-600 pt-3 border-t border-slate-200">
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-[#C5A059] shrink-0" />
                   <span>23 statutory penal law provisions</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-[#C5A059] shrink-0" />
                   <span>Cybercrime warrant application (WDCD/WICD)</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-[#C5A059] shrink-0" />
                   <span>Rules on Electronic Evidence (A.M. 01-7-01-SC)</span>
                 </li>
               </ul>
             </div>
 
             {/* Pillar 3 */}
-            <div className="bg-[#F8F9FA] border border-slate-200 rounded-2xl p-6 space-y-4 hover:border-[#002D62] transition-all hover:shadow-md shadow-xs flex flex-col justify-between">
+            <div className="bg-[#F8F9FA] border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-4 hover:border-[#002D62] transition-all hover:shadow-md shadow-xs flex flex-col justify-between">
               <div className="space-y-3">
                 <div className="h-11 w-11 rounded-xl bg-[#002D62]/10 text-[#002D62] flex items-center justify-center border border-[#002D62]/20">
                   <BookMarked className="h-5 w-5" />
                 </div>
                 <h3 className="text-base font-bold font-serif text-[#002D62]">
-                  SANS DFIR Reference Vault
+                  Structured Lessons &amp; 5Es Assessments
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Curated access to official SANS Institute (sans.org) digital forensics whitepapers, field command cheat sheets, and evidence handling posters mapped to specific criminology lesson units.
+                  Faculty-authored chapter modules, topic objectives, and dynamic timed assessments spanning multiple-choice quizzes, term identification, matching, and situational analysis.
                 </p>
               </div>
-              <ul className="space-y-1.5 text-xs text-slate-600 pt-3 border-t border-slate-200">
+              <ul className="space-y-2 text-xs text-slate-600 pt-3 border-t border-slate-200">
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
-                  <span>Volatile memory triage posters</span>
+                  <CheckCircle2 className="h-4 w-4 text-[#C5A059] shrink-0" />
+                  <span>Hierarchical chapter &amp; lesson progression</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
-                  <span>RFC 3227 live evidence acquisition guides</span>
+                  <CheckCircle2 className="h-4 w-4 text-[#C5A059] shrink-0" />
+                  <span>Timed quizzes &amp; late submission controls</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
-                  <span>Peer-reviewed forensic research citations</span>
+                  <CheckCircle2 className="h-4 w-4 text-[#C5A059] shrink-0" />
+                  <span>Automated scoring &amp; faculty grading review</span>
                 </li>
               </ul>
             </div>
@@ -2161,22 +1805,22 @@ export default function Home() {
       </section>
 
       {/* 8. INDUSTRY-STANDARD FORENSIC TOOLS SIMULATED (Interactive Workbench) */}
-      <section id="tools" className="scroll-mt-24 py-16 px-6 bg-[#F8F9FA] border-b border-slate-200">
-        <div className="max-w-7xl mx-auto space-y-10">
-          <div className="text-center space-y-3 max-w-2xl mx-auto">
+      <section id="tools" className="scroll-mt-24 py-12 sm:py-16 px-4 sm:px-10 bg-[#F8F9FA] border-b border-slate-200">
+        <div className="max-w-[1440px] mx-auto space-y-8 sm:space-y-10">
+          <div className="text-center space-y-2.5 sm:space-y-3 max-w-2xl mx-auto">
             <Badge className="bg-[#002D62]/10 text-[#002D62] border-[#002D62]/20 text-xs font-mono font-bold">
               INDUSTRY METHODOLOGY
             </Badge>
             <h2 className="text-2xl sm:text-4xl font-bold font-serif text-[#002D62]">
               Simulated Forensic Toolsets
             </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
               Students acquire practical muscle memory with industry-standard DFIR tools utilized by law enforcement agencies, cybercrime divisions, and forensic laboratories worldwide. Select any tool to inspect its CLI syntax and simulated output logs.
             </p>
           </div>
 
           {/* Interactive Tool Selector Grid */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
             {toolsData.map((tool, idx) => {
               const ToolIcon = tool.icon;
               const isSelected = selectedToolIndex === idx;
@@ -2185,32 +1829,32 @@ export default function Home() {
                   key={tool.name}
                   type="button"
                   onClick={() => setSelectedToolIndex(idx)}
-                  className={`p-4 rounded-xl text-center space-y-2.5 transition-all cursor-pointer border ${
+                  className={`p-3 sm:p-4 rounded-xl text-center space-y-2 transition-all cursor-pointer border ${
                     isSelected
                       ? "bg-white border-[#002D62] ring-2 ring-[#002D62]/15 shadow-sm"
                       : "bg-white/80 border-slate-200 hover:border-slate-300 hover:bg-white text-slate-700 shadow-xs"
                   }`}
                 >
                   <div
-                    className={`h-11 w-11 mx-auto rounded-xl flex items-center justify-center transition-colors ${
+                    className={`h-9 w-9 sm:h-11 sm:w-11 mx-auto rounded-xl flex items-center justify-center transition-colors ${
                       isSelected
                         ? "bg-[#002D62] text-[#DFCA95] shadow-xs"
                         : "bg-[#002D62]/10 text-[#002D62]"
                     }`}
                   >
-                    <ToolIcon className="h-5 w-5" />
+                    <ToolIcon className="h-4 w-4 sm:h-5 sm:w-5" />
                   </div>
                   <div>
                     <div className="font-bold font-serif text-[#002D62] text-xs sm:text-sm truncate">
                       {tool.name}
                     </div>
-                    <div className="text-[11px] text-slate-500 font-medium">
+                    <div className="text-[10px] sm:text-[11px] text-slate-500 font-medium truncate">
                       {tool.category}
                     </div>
                   </div>
-                  <div className="pt-1">
+                  <div className="pt-0.5">
                     <span
-                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
+                      className={`inline-block px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono font-semibold ${
                         isSelected
                           ? "bg-[#C5A059]/20 text-[#002D62] border border-[#C5A059]/40"
                           : "bg-slate-100 text-slate-600"
@@ -2226,20 +1870,20 @@ export default function Home() {
 
           {/* Selected Tool Details & CLI Inspector Drawer */}
           {toolsData[selectedToolIndex] && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 lg:p-8 shadow-sm space-y-6 animate-in fade-in-50 duration-200">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 lg:p-8 shadow-sm space-y-5 sm:space-y-6 animate-in fade-in-50 duration-200">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-                <div className="flex items-center gap-3.5">
+                <div className="flex items-center gap-3 sm:gap-3.5">
                   {(() => {
                     const ActiveIcon = toolsData[selectedToolIndex].icon;
                     return (
-                      <div className="h-12 w-12 rounded-xl bg-[#002D62] text-[#DFCA95] flex items-center justify-center shrink-0 shadow-xs">
-                        <ActiveIcon className="h-6 w-6" />
+                      <div className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl bg-[#002D62] text-[#DFCA95] flex items-center justify-center shrink-0 shadow-xs">
+                        <ActiveIcon className="h-5 w-5 sm:h-6 sm:w-6" />
                       </div>
                     );
                   })()}
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-lg font-bold font-serif text-[#002D62]">
+                      <h3 className="text-base sm:text-lg font-bold font-serif text-[#002D62]">
                         {toolsData[selectedToolIndex].name}
                       </h3>
                       <Badge className="bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-mono">
@@ -2255,7 +1899,7 @@ export default function Home() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
+                <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
                   <button
                     type="button"
                     onClick={() =>
@@ -2264,7 +1908,7 @@ export default function Home() {
                         toolsData[selectedToolIndex].targetCmd
                       )
                     }
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#002D62] hover:bg-[#001F44] text-[#DFCA95] font-semibold text-xs transition-colors shadow-xs cursor-pointer border border-[#C5A059]/30"
+                    className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#002D62] hover:bg-[#001F44] text-[#DFCA95] font-semibold text-xs transition-colors shadow-xs cursor-pointer border border-[#C5A059]/30"
                   >
                     <Terminal className="h-4 w-4 text-[#C5A059]" />
                     <span>Test in Forensic Simulator</span>
@@ -2276,16 +1920,16 @@ export default function Home() {
               {/* Tool Execution Syntax & Diagnostics Console */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* Syntax Code Block */}
-                <div className="p-4 rounded-xl bg-[#001530] text-white font-mono space-y-2 border border-white/10">
-                  <div className="flex items-center justify-between text-xs pb-1 border-b border-white/10">
-                    <span className="text-[#DFCA95] font-bold flex items-center gap-1.5">
-                      <Terminal className="h-3.5 w-3.5 text-[#C5A059]" />
-                      CLI COMMAND EXECUTABLE (SIFT WORKSTATION)
+                <div className="p-3.5 sm:p-4 rounded-xl bg-[#001530] text-white font-mono space-y-2 border border-white/10 overflow-x-auto">
+                  <div className="flex items-center justify-between text-xs pb-1 border-b border-white/10 gap-2">
+                    <span className="text-[#DFCA95] font-bold flex items-center gap-1.5 truncate text-[11px] sm:text-xs">
+                      <Terminal className="h-3.5 w-3.5 text-[#C5A059] shrink-0" />
+                      <span>CLI COMMAND EXECUTABLE</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => copyToolCommand(toolsData[selectedToolIndex].command)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[#DFCA95] text-[10px] font-sans transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[#DFCA95] text-[10px] font-sans transition-colors cursor-pointer shrink-0"
                     >
                       {copiedToolCmd ? (
                         <>
@@ -2306,13 +1950,13 @@ export default function Home() {
                 </div>
 
                 {/* Simulated Output Log */}
-                <div className="p-4 rounded-xl bg-slate-950 text-white font-mono space-y-2 border border-white/10">
-                  <div className="flex items-center justify-between text-xs pb-1 border-b border-white/10">
-                    <span className="text-slate-400 font-bold flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                      SIMULATED DIAGNOSTIC LOG
+                <div className="p-3.5 sm:p-4 rounded-xl bg-slate-950 text-white font-mono space-y-2 border border-white/10 overflow-x-auto">
+                  <div className="flex items-center justify-between text-xs pb-1 border-b border-white/10 gap-2">
+                    <span className="text-slate-400 font-bold flex items-center gap-1.5 truncate text-[11px] sm:text-xs">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                      <span>SIMULATED DIAGNOSTIC LOG</span>
                     </span>
-                    <span className="text-[10px] text-slate-500 font-mono">STATUS: 200 OK</span>
+                    <span className="text-[10px] text-slate-500 font-mono shrink-0">STATUS: 200 OK</span>
                   </div>
                   <div className="text-xs text-slate-300 break-all select-all pt-1 leading-relaxed">
                     {toolsData[selectedToolIndex].outputSnippet}
@@ -2325,26 +1969,26 @@ export default function Home() {
       </section>
 
       {/* 9. PHILIPPINE LEGAL STATUTES SECTION WITH INTERACTIVE FILTER */}
-      <section id="frameworks" className="scroll-mt-24 py-16 px-6 bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto space-y-10">
-          <div className="text-center space-y-3 max-w-2xl mx-auto">
+      <section id="frameworks" className="scroll-mt-24 py-12 sm:py-16 px-4 sm:px-10 bg-white border-b border-slate-200">
+        <div className="max-w-[1440px] mx-auto space-y-8 sm:space-y-10">
+          <div className="text-center space-y-2.5 sm:space-y-3 max-w-2xl mx-auto">
             <Badge className="bg-[#002D62]/10 text-[#002D62] border-[#002D62]/20 text-xs font-mono font-bold">
               STATUTORY JURISPRUDENCE
             </Badge>
             <h2 className="text-2xl sm:text-4xl font-bold font-serif text-[#002D62]">
               Philippine Laws &amp; Penal Offenses
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-xs sm:text-sm text-slate-600">
               Explore how each statutory offense is investigated, verified, and prosecuted under Philippine procedural evidence rules.
             </p>
           </div>
 
           {/* Interactive Filter Pills */}
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <div className="flex items-center sm:justify-center gap-2 overflow-x-auto scrollbar-none pb-2 max-w-full">
             <button
               type="button"
               onClick={() => setStatuteFilter("all")}
-              className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3.5 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                 statuteFilter === "all"
                   ? "bg-[#002D62] text-white shadow-xs"
                   : "bg-slate-100 text-slate-600 hover:text-[#002D62]"
@@ -2355,7 +1999,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setStatuteFilter("ra10175")}
-              className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3.5 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                 statuteFilter === "ra10175"
                   ? "bg-[#002D62] text-white shadow-xs"
                   : "bg-slate-100 text-slate-600 hover:text-[#002D62]"
@@ -2366,7 +2010,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setStatuteFilter("ra10173")}
-              className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3.5 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                 statuteFilter === "ra10173"
                   ? "bg-[#002D62] text-white shadow-xs"
                   : "bg-slate-100 text-slate-600 hover:text-[#002D62]"
@@ -2377,7 +2021,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setStatuteFilter("warrants")}
-              className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3.5 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                 statuteFilter === "warrants"
                   ? "bg-[#002D62] text-white shadow-xs"
                   : "bg-slate-100 text-slate-600 hover:text-[#002D62]"
@@ -2387,7 +2031,7 @@ export default function Home() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             {filteredStatutes.map((statute) => {
               const IconComp = statute.icon;
               return (
@@ -2537,50 +2181,17 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 10. SANS DFIR KNOWLEDGE VAULT HIGHLIGHT */}
-      <section id="sans-vault" className="scroll-mt-24 py-16 px-6 bg-[#F8F9FA] border-b border-slate-200">
-        <div className="max-w-7xl mx-auto space-y-8">
-          <div className="bg-gradient-to-r from-[#001F44] via-[#002D62] to-[#001835] rounded-3xl p-8 lg:p-12 text-white relative overflow-hidden shadow-xl">
-            <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-[radial-gradient(ellipse_at_center,rgba(197,160,89,0.2),transparent_70%)] pointer-events-none" />
-            
-            <div className="relative z-10 max-w-2xl space-y-4">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-[#DFCA95] text-xs font-mono font-bold border border-white/15">
-                <BookMarked className="h-3.5 w-3.5 text-[#C5A059]" />
-                <span>OFFICIAL SANS INSTITUTE RESEARCH VAULT</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-bold font-serif text-white">
-                Academic DFIR Research &amp; Field Cheat Sheets
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                Through our dedicated SANS Reference Vault, criminology students gain immediate access to canonical sans.org memory forensics whitepapers, Volatility command posters, and RFC 3227 evidentiary chain of custody procedures.
-              </p>
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => openAuth("login")}
-                  className="inline-flex items-center gap-2 bg-[#C5A059] hover:bg-[#b08d48] text-[#001F44] font-bold text-xs px-6 py-3 rounded-xl shadow-md transition-all cursor-pointer"
-                >
-                  <Lock className="h-3.5 w-3.5" />
-                  <span>Access SANS Research Library</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* 11. INSTITUTIONAL FREQUENTLY ASKED QUESTIONS (FAQ Accordion) */}
-      <section id="faq" className="scroll-mt-24 py-16 px-6 bg-white border-b border-slate-200">
-        <div className="max-w-4xl mx-auto space-y-10">
-          <div className="text-center space-y-3">
+      <section id="faq" className="scroll-mt-24 py-12 sm:py-16 px-4 sm:px-10 bg-white border-b border-slate-200">
+        <div className="max-w-4xl mx-auto space-y-8 sm:space-y-10">
+          <div className="text-center space-y-2.5 sm:space-y-3">
             <Badge className="bg-[#002D62]/10 text-[#002D62] border-[#002D62]/20 text-xs font-mono font-bold">
               ACADEMIC INQUIRIES
             </Badge>
             <h2 className="text-2xl sm:text-4xl font-bold font-serif text-[#002D62]">
               Frequently Asked Questions
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-xs sm:text-sm text-slate-600">
               Clear answers regarding student requirements, curriculum integration, and technical sandboxing.
             </p>
           </div>
@@ -2596,7 +2207,7 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
-                    className="w-full p-5 text-left bg-[#F8F9FA] hover:bg-slate-100 flex items-center justify-between gap-4 font-serif font-bold text-[#002D62] text-sm sm:text-base cursor-pointer transition-colors"
+                    className="w-full p-4 sm:p-5 text-left bg-[#F8F9FA] hover:bg-slate-100 flex items-center justify-between gap-3 sm:gap-4 font-serif font-bold text-[#002D62] text-xs sm:text-base cursor-pointer transition-colors"
                   >
                     <span>{faq.question}</span>
                     <ChevronDown
@@ -2606,7 +2217,7 @@ export default function Home() {
                     />
                   </button>
                   {isOpen && (
-                    <div className="p-5 bg-white text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-200 animate-in fade-in-50 duration-150">
+                    <div className="p-4 sm:p-5 bg-white text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-200 animate-in fade-in-50 duration-150">
                       {faq.answer}
                     </div>
                   )}
@@ -2617,14 +2228,14 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 12. INSTITUTIONAL CALLOUT & ADVISORY BANNER (30% Deep Navy Brand Color) */}
-      <section className="py-14 px-6 bg-gradient-to-r from-[#001F44] via-[#002D62] to-[#001F44] border-t border-[#C5A059]/30 text-center text-white">
-        <div className="max-w-4xl mx-auto space-y-5">
-          <div className="h-16 w-16 rounded-full p-0.5 bg-[#C5A059] mx-auto overflow-hidden shadow-xl ring-4 ring-[#C5A059]/30">
+      {/* 12. INSTITUTIONAL CALLOUT & ADVISORY BANNER */}
+      <section className="py-12 sm:py-14 px-4 sm:px-10 bg-gradient-to-r from-[#001F44] via-[#002D62] to-[#001F44] border-t border-[#C5A059]/30 text-center text-white">
+        <div className="max-w-4xl mx-auto space-y-4 sm:space-y-5">
+          <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-full p-0.5 bg-[#C5A059] mx-auto overflow-hidden shadow-xl ring-4 ring-[#C5A059]/30">
             <img src="/fsuu_seal.jpg" alt="FSUU Crest" className="h-full w-full object-cover rounded-full" />
           </div>
           <div className="space-y-1.5">
-            <h2 className="text-xl sm:text-2xl font-bold font-serif text-white tracking-wide">
+            <h2 className="text-lg sm:text-2xl font-bold font-serif text-white tracking-wide">
               FATHER SATURNINO URIOS UNIVERSITY
             </h2>
             <div className="text-xs sm:text-sm font-mono text-[#DFCA95]">
@@ -2637,7 +2248,7 @@ export default function Home() {
           <div className="pt-2">
             <button
               onClick={() => openAuth("login")}
-              className="bg-gradient-to-r from-[#C5A059] to-[#DFCA95] hover:from-[#b08d48] hover:to-[#c5a059] text-[#001F44] font-bold text-xs sm:text-sm h-11 px-8 rounded-xl shadow-lg cursor-pointer inline-flex items-center gap-2 border border-amber-300/40 select-none transition-all hover:scale-[1.02]"
+              className="w-full sm:w-auto bg-gradient-to-r from-[#C5A059] to-[#DFCA95] hover:from-[#b08d48] hover:to-[#c5a059] text-[#001F44] font-bold text-xs sm:text-sm h-11 px-8 rounded-xl shadow-lg cursor-pointer inline-flex items-center justify-center gap-2 border border-amber-300/40 select-none transition-all hover:scale-[1.02]"
             >
               <Lock className="h-4 w-4 text-[#001F44]" />
               <span>Login to Learning Portal</span>
@@ -2647,8 +2258,8 @@ export default function Home() {
       </section>
 
       {/* 13. CLEAN INSTITUTIONAL FOOTER */}
-      <footer className="bg-[#001530] text-slate-400 border-t border-slate-800 py-12 px-6 mt-auto text-xs">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
+      <footer className="bg-[#001530] text-slate-400 border-t border-slate-800 py-10 sm:py-12 px-4 sm:px-10 mt-auto text-xs">
+        <div className="max-w-[1440px] mx-auto flex flex-col md:flex-row items-center justify-between gap-6 text-center md:text-left">
           <div className="flex items-center gap-3">
             <div className="h-9 w-9 rounded-full p-0.5 bg-[#C5A059] overflow-hidden shrink-0">
               <img src="/fsuu_seal.jpg" alt="FSUU Crest" className="h-full w-full object-cover rounded-full" />
@@ -2663,7 +2274,7 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="text-center md:text-right font-mono text-[11px] text-slate-400 space-y-0.5">
+          <div className="text-center md:text-right font-mono text-[10px] sm:text-[11px] text-slate-400 space-y-0.5">
             <div>Bachelor of Science in Criminology (BS Crim) • San Francisco St., Butuan City</div>
             <div className="text-slate-500">© 2026 Urios CyberLearn. All rights reserved. Supreme Court A.M. No. 01-7-01-SC.</div>
           </div>

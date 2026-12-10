@@ -35,13 +35,20 @@ export default function ResetPasswordPage() {
   const [errorMsg, setErrorMsg] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
   const [isTokenExpired, setIsTokenExpired] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(false);
   const [countdown, setCountdown] = useState(3);
 
-  // Check URL hash and query string for expired token errors or access denied
+  // Check URL hash and query string for PKCE code or expired token errors
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    let isMounted = true;
+
+    async function handleAuthVerification() {
+      if (typeof window === "undefined") return;
+
       const hash = window.location.hash || "";
       const search = window.location.search || "";
+      const urlParams = new URLSearchParams(search);
+      const code = urlParams.get("code");
 
       if (
         hash.includes("error=access_denied") ||
@@ -49,12 +56,51 @@ export default function ResetPasswordPage() {
         search.includes("error=access_denied") ||
         search.includes("error_code=otp_expired")
       ) {
-        setIsTokenExpired(true);
-        setErrorMsg(
-          "This password recovery link is invalid or has expired for security compliance (RA 10173). Please ask your institutional administrator to dispatch a new link, or sign in via your registered credentials."
-        );
+        if (isMounted) {
+          setIsTokenExpired(true);
+          setErrorMsg(
+            "This password recovery link is invalid or has expired for security compliance (RA 10173). Please ask your institutional administrator to dispatch a new link, or sign in via your registered credentials."
+          );
+        }
+        return;
+      }
+
+      // If PKCE auth code is present in query parameters, exchange it for a session
+      if (code) {
+        try {
+          if (isMounted) setIsInitializing(true);
+          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+          if (exchangeError && isMounted) {
+            console.error("Code exchange failed:", exchangeError.message);
+            setIsTokenExpired(true);
+            setErrorMsg(
+              "This password recovery link is invalid or has already been used. Please request a new recovery link."
+            );
+          }
+        } catch (err) {
+          console.error("Code exchange exception:", err);
+        } finally {
+          if (isMounted) setIsInitializing(false);
+        }
       }
     }
+
+    handleAuthVerification();
+
+    // Listen to Supabase auth state change for PASSWORD_RECOVERY
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        if (isMounted) {
+          setIsTokenExpired(false);
+          setErrorMsg(null);
+        }
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      subscription?.unsubscribe();
+    };
   }, []);
 
   // Real-time password criteria verification
@@ -194,8 +240,15 @@ export default function ResetPasswordPage() {
               </div>
             )}
 
-            {/* Success State */}
-            {successMsg ? (
+            {/* Loading / Exchanging Token State */}
+            {isInitializing ? (
+              <div className="py-12 text-center space-y-4 animate-in fade-in">
+                <Loader2 className="h-10 w-10 text-[#002D62] animate-spin mx-auto" />
+                <p className="text-xs text-slate-600 font-mono">
+                  Verifying institutional security credentials...
+                </p>
+              </div>
+            ) : successMsg ? (
               <div className="py-8 px-4 text-center space-y-4 animate-in zoom-in-95 duration-200">
                 <div className="h-16 w-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-md">
                   <CheckCircle2 className="h-8 w-8" />

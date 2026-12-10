@@ -460,7 +460,7 @@ Station: Kali GNU/Linux Rolling 2026.1 (Kernel 6.8.0-kali1-amd64)
   const playgroundInputRef = useRef(null);
 
   // Case Missions State
-  const [selectedCase, setSelectedCase] = useState(FORENSIC_CASES[0]);
+  const [selectedCase, setSelectedCase] = useState(FORENSIC_CASES[0] || null);
   const [caseInput, setCaseInput] = useState("");
   const [caseHistory, setCaseHistory] = useState([]);
   const [caseFlagInput, setCaseFlagInput] = useState("");
@@ -538,6 +538,15 @@ Type 'help' for available Kali forensic utilities or launch apps from the panel.
   }, []);
 
   const initCaseMission = (c) => {
+    if (!c) {
+      setCaseHistory([
+        {
+          type: "info",
+          text: "No faculty-authored forensic case missions have been published yet."
+        }
+      ]);
+      return;
+    }
     setCaseHistory([
       {
         type: "system",
@@ -709,6 +718,7 @@ Type 'tasks' to view objectives, or examine evidence in Thunar / Wireshark.`
 
   // Case Mission Execution
   const runCaseCommand = (rawCmd) => {
+    if (!selectedCase) return;
     const promptText = `┌──(kali㉿kali-fsuu)-[~/cases/${selectedCase.caseCode}]\n└─$ ${rawCmd}`;
     const newOutput = [...caseHistory, { type: "prompt", text: promptText }];
 
@@ -774,6 +784,7 @@ Type 'tasks' to view objectives, or examine evidence in Thunar / Wireshark.`
   // Case Flag Submission
   const handleFlagSubmit = (e) => {
     e.preventDefault();
+    if (!selectedCase) return;
     const clean = caseFlagInput.trim();
     if (!clean) return;
 
@@ -1525,36 +1536,42 @@ Type 'tasks' to view objectives, or examine evidence in Thunar / Wireshark.`
             {terminalTab === "missions" && (
               <div className="p-2.5 bg-[#0b111c] border-b border-slate-800 shrink-0 flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 overflow-x-auto">
-                  {FORENSIC_CASES.map((c) => (
-                    <button
-                      key={c.id}
-                      onClick={() => {
-                        setSelectedCase(c);
-                        initCaseMission(c);
-                      }}
-                      className={`px-2.5 py-1 rounded text-xs font-mono transition-colors ${
-                        selectedCase.id === c.id
-                          ? "bg-[#1793d1] text-white font-bold"
-                          : "bg-slate-900 text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      {c.caseCode}
-                    </button>
-                  ))}
+                  {FORENSIC_CASES.length === 0 ? (
+                    <span className="text-slate-400 font-mono text-[11px]">No case missions published yet.</span>
+                  ) : (
+                    FORENSIC_CASES.map((c) => (
+                      <button
+                        key={c.id}
+                        onClick={() => {
+                          setSelectedCase(c);
+                          initCaseMission(c);
+                        }}
+                        className={`px-2.5 py-1 rounded text-xs font-mono transition-colors ${
+                          selectedCase?.id === c.id
+                            ? "bg-[#1793d1] text-white font-bold"
+                            : "bg-slate-900 text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {c.caseCode}
+                      </button>
+                    ))
+                  )}
                 </div>
 
-                <form onSubmit={handleFlagSubmit} className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={caseFlagInput}
-                    onChange={(e) => setCaseFlagInput(e.target.value)}
-                    placeholder="Enter discovered flag/hash..."
-                    className="h-6 px-2 bg-black/60 border border-slate-800 rounded text-[11px] font-mono text-white focus:outline-none"
-                  />
-                  <Button type="submit" size="sm" className="h-6 px-2 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-mono">
-                    Verify
-                  </Button>
-                </form>
+                {selectedCase && (
+                  <form onSubmit={handleFlagSubmit} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={caseFlagInput}
+                      onChange={(e) => setCaseFlagInput(e.target.value)}
+                      placeholder="Enter discovered flag/hash..."
+                      className="h-6 px-2 bg-black/60 border border-slate-800 rounded text-[11px] font-mono text-white focus:outline-none"
+                    />
+                    <Button type="submit" size="sm" className="h-6 px-2 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-mono">
+                      Verify
+                    </Button>
+                  </form>
+                )}
               </div>
             )}
 

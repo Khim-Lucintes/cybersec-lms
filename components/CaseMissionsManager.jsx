@@ -15,7 +15,6 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
-  RotateCcw,
   BookOpen,
   Check,
   ChevronRight,
@@ -50,9 +49,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import {
   fetchForensicCases,
   saveForensicCase,
-  deleteForensicCase,
-  resetForensicCasesToDefault,
-  isPrebuiltCase
+  deleteForensicCase
 } from "@/lib/forensicCasesService";
 
 // Non-Tech Friendly Crime Starter Cards
@@ -277,7 +274,6 @@ export default function CaseMissionsManager() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [difficultyFilter, setDifficultyFilter] = useState("All");
-  const [originFilter, setOriginFilter] = useState("All"); // 'All', 'Prebuilt', 'Custom'
   const [revealedFlags, setRevealedFlags] = useState({});
 
   // Modal State
@@ -336,14 +332,10 @@ export default function CaseMissionsManager() {
   // Metrics summary
   const metrics = useMemo(() => {
     const totalCases = cases.length;
-    const prebuiltCount = cases.filter((c) => isPrebuiltCase(c)).length;
-    const customCount = totalCases - prebuiltCount;
     const totalXP = cases.reduce((acc, c) => acc + (Number(c.xpReward) || 0), 0);
     const statutesSet = new Set(cases.map((c) => c.statute?.split("(")[0]?.trim()).filter(Boolean));
     return {
       totalCases,
-      prebuiltCount,
-      customCount,
       totalXP,
       statutesCount: statutesSet.size
     };
@@ -361,14 +353,10 @@ export default function CaseMissionsManager() {
         c.scenario?.toLowerCase().includes(q);
 
       const matchesDifficulty = difficultyFilter === "All" || c.difficulty === difficultyFilter;
-      const matchesOrigin =
-        originFilter === "All" ||
-        (originFilter === "Prebuilt" && isPrebuiltCase(c)) ||
-        (originFilter === "Custom" && !isPrebuiltCase(c));
 
-      return matchesSearch && matchesDifficulty && matchesOrigin;
+      return matchesSearch && matchesDifficulty;
     });
-  }, [cases, searchQuery, difficultyFilter, originFilter]);
+  }, [cases, searchQuery, difficultyFilter]);
 
   // Open Create Modal
   const handleOpenCreateModal = () => {
@@ -494,16 +482,6 @@ export default function CaseMissionsManager() {
     }
   };
 
-  // Reset Defaults
-  const handleResetDefaults = async () => {
-    if (confirm("Reset all case missions to the original 6 SANS / Philippine Law cases? Any custom cases will be removed.")) {
-      const res = await resetForensicCasesToDefault();
-      setCases(res);
-      setNotice({ type: "success", text: "Case missions reset to default curriculum set." });
-      setTimeout(() => setNotice(null), 3000);
-    }
-  };
-
   // Add Task
   const handleAddTask = (textToAdd) => {
     const label = (textToAdd || newTaskInput).trim();
@@ -552,17 +530,6 @@ export default function CaseMissionsManager() {
 
         <div className="flex items-center gap-2.5 shrink-0">
           <Button
-            variant="outline"
-            size="sm"
-            onClick={handleResetDefaults}
-            className="text-slate-600 hover:text-slate-900 border-slate-200 text-xs gap-1.5 h-9"
-            title="Reset cases to default set"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-slate-400" />
-            <span>Restore Defaults</span>
-          </Button>
-
-          <Button
             size="sm"
             onClick={handleOpenCreateModal}
             className="bg-[#002D62] hover:bg-[#001F44] text-[#C5A059] font-bold text-xs gap-1.5 h-9 shadow-sm px-4"
@@ -600,12 +567,8 @@ export default function CaseMissionsManager() {
             {metrics.totalCases} <span className="text-xs text-slate-400 font-normal">Dockets</span>
           </div>
           <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 font-mono">
-            <span className="text-blue-700 font-bold flex items-center gap-1">
-              <Shield className="h-3 w-3" /> {metrics.prebuiltCount} Pre-built
-            </span>
-            <span>•</span>
             <span className="text-amber-700 font-bold flex items-center gap-1">
-              <Sparkles className="h-3 w-3" /> {metrics.customCount} Custom
+              <Sparkles className="h-3 w-3" /> Faculty-Authored Missions
             </span>
           </div>
         </Card>
@@ -655,32 +618,6 @@ export default function CaseMissionsManager() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-between lg:justify-end">
-          {/* Origin Filter (Pre-built vs Custom) */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
-            {[
-              { id: "All", label: `All (${metrics.totalCases})` },
-              { id: "Prebuilt", label: `Pre-built (${metrics.prebuiltCount})`, icon: Shield },
-              { id: "Custom", label: `Custom (${metrics.customCount})`, icon: Sparkles }
-            ].map((opt) => {
-              const Icon = opt.icon;
-              const isSel = originFilter === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  onClick={() => setOriginFilter(opt.id)}
-                  className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors flex items-center gap-1 ${
-                    isSel
-                      ? "bg-[#002D62] text-white shadow-2xs font-bold"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {Icon && <Icon className="h-3 w-3" />}
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
           {/* Difficulty Filter */}
           <div className="flex items-center gap-1">
             {["All", "Beginner", "Intermediate", "Advanced"].map((level) => (
@@ -722,7 +659,6 @@ export default function CaseMissionsManager() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredCases.map((c) => {
             const isRevealed = !!revealedFlags[c.id];
-            const isPrebuilt = isPrebuiltCase(c);
 
             return (
               <Card
@@ -736,15 +672,9 @@ export default function CaseMissionsManager() {
                       <span className="font-mono text-xs font-bold text-white bg-[#002D62] px-2.5 py-0.5 rounded-md">
                         {c.caseCode}
                       </span>
-                      {isPrebuilt ? (
-                        <Badge className="bg-blue-50 text-[#002D62] border border-blue-200/80 text-[10px] font-mono font-bold flex items-center gap-1 shadow-2xs">
-                          <Shield className="h-3 w-3 text-[#002D62]" /> Pre-built
-                        </Badge>
-                      ) : (
-                        <Badge className="bg-amber-50 text-amber-900 border border-amber-200/80 text-[10px] font-mono font-bold flex items-center gap-1 shadow-2xs">
-                          <Sparkles className="h-3 w-3 text-[#C5A059]" /> Faculty Custom
-                        </Badge>
-                      )}
+                      <Badge className="bg-amber-50 text-amber-900 border border-amber-200/80 text-[10px] font-mono font-bold flex items-center gap-1 shadow-2xs">
+                        <Sparkles className="h-3 w-3 text-[#C5A059]" /> Faculty Mission
+                      </Badge>
                       <Badge
                         variant="outline"
                         className={`text-[10px] uppercase font-bold tracking-wider ${

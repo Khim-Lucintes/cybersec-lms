@@ -148,37 +148,37 @@ export default function AdminMessages() {
   return (
     <div className="min-h-screen bg-[#F8F9FA] flex flex-col font-sans">
       {/* Header */}
-      <header className="bg-[#002D62] text-white py-4 px-6 shadow-md flex items-center justify-between z-10 sticky top-0">
-        <div className="flex items-center gap-4">
+      <header className="bg-[#002D62] text-white py-3.5 px-4 sm:px-6 shadow-md flex items-center justify-between z-10 sticky top-0">
+        <div className="flex items-center gap-3 sm:gap-4">
           <Link href="/dashboard/admin">
             <Button variant="ghost" size="icon" className="text-white hover:bg-white/20">
               <ArrowLeft className="h-5 w-5" />
             </Button>
           </Link>
           <div>
-            <h1 className="text-xl font-bold font-serif tracking-wide">Instructor Inbox</h1>
-            <p className="text-xs text-[#C5A059] opacity-90 tracking-wider uppercase font-semibold">
+            <h1 className="text-lg sm:text-xl font-bold font-serif tracking-wide">Instructor Inbox</h1>
+            <p className="text-[10px] sm:text-xs text-[#C5A059] opacity-90 tracking-wider uppercase font-semibold">
               Student Communications
             </p>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto p-6 flex flex-col h-[calc(100vh-80px)]">
+      <main className="flex-1 max-w-6xl w-full mx-auto p-3 sm:p-6 flex flex-col h-[calc(100vh-80px)]">
         <div className="bg-white rounded-2xl shadow-sm border border-[#EAEAEA] flex flex-col flex-1 overflow-hidden">
           
           {/* Messages Header */}
-          <div className="p-4 border-b border-[#EAEAEA] bg-[#FCFCFC] flex items-center justify-between">
+          <div className="p-3.5 sm:p-4 border-b border-[#EAEAEA] bg-[#FCFCFC] flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 bg-[#002D62]/10 rounded-full flex items-center justify-center">
+              <div className="h-9 w-9 sm:h-10 sm:w-10 bg-[#002D62]/10 rounded-full flex items-center justify-center shrink-0">
                 <Users className="h-5 w-5 text-[#002D62]" />
               </div>
-              <div>
-                <h2 className="text-sm font-bold text-[#1E293B]">All Students</h2>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-[#1E293B] truncate">All Students</h2>
                 <p className="text-xs text-[#666]">Broadcast Channel & Direct Replies</p>
               </div>
             </div>
-            <div className="relative w-64">
+            <div className="relative w-full sm:w-64">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#888]" />
               <input
                 type="text"
@@ -191,7 +191,7 @@ export default function AdminMessages() {
           </div>
 
           {/* Messages Area */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50/50">
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 space-y-4 bg-slate-50/50">
             {filteredMessages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-[#888] space-y-3">
                 <MessageSquare className="h-12 w-12 text-[#DDD]" />
@@ -203,7 +203,7 @@ export default function AdminMessages() {
                 return (
                   <div key={i} className={`flex flex-col gap-1 ${isMe ? "items-end" : "items-start"}`}>
                     <div 
-                      className={`px-4 py-3 rounded-2xl text-sm max-w-[70%] shadow-sm ${
+                      className={`px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-2xl text-xs sm:text-sm max-w-[85%] sm:max-w-[70%] shadow-sm ${
                         isMe 
                           ? "bg-[#002D62] text-white rounded-br-sm" 
                           : "bg-white border border-[#EAEAEA] text-[#333] rounded-bl-sm"

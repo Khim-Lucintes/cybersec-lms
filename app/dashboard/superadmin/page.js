@@ -64,7 +64,8 @@ import {
   Scale,
   Pencil,
   Copy,
-  Info
+  Info,
+  Menu
 } from "lucide-react";
 
 import {
@@ -115,6 +116,7 @@ export default function SuperAdminDashboard() {
   // Layout & Navigation State
   const [activeTab, setActiveTab] = useState("overview"); // 'overview', 'analytics', 'user-management', 'db-security', 'audit-logs'
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState("");
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [isTogglingMaintenance, setIsTogglingMaintenance] = useState(false);
@@ -652,20 +654,31 @@ export default function SuperAdminDashboard() {
     return null;
   }
 
+  const isCompactSidebar = isSidebarCollapsed && !mobileSidebarOpen;
+
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-[#1E293B] flex flex-col md:flex-row font-sans selection:bg-[#002D62] selection:text-white">
-      {/* 1. Deep Navy Collapsible Sidebar (Uniform across all Dashboards) */}
+    <div className="min-h-screen bg-[#FAFAFA] text-[#1E293B] flex flex-col lg:flex-row font-sans selection:bg-[#002D62] selection:text-white overflow-x-clip w-full max-w-full">
+      {/* 1. Deep Navy Responsive Collapsible Sidebar */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 lg:hidden"
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <aside
         className={`${
-          isSidebarCollapsed ? "md:w-20" : "md:w-64"
-        } w-full bg-[#001F44] text-white flex flex-col justify-between shrink-0 md:h-screen md:sticky md:top-0 z-30 transition-all duration-300 ease-in-out shadow-lg relative`}
+          isSidebarCollapsed ? "lg:w-20" : "lg:w-64"
+        } ${
+          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        } lg:translate-x-0 fixed lg:sticky inset-y-0 top-0 left-0 w-[85vw] max-w-72 bg-[#001F44] text-white flex flex-col shrink-0 h-dvh z-50 lg:z-30 transition-[width,transform] duration-300 ease-in-out shadow-xl lg:shadow-lg`}
       >
-        {/* Floating Center-Edge Sidebar Toggle Button (Uniform across all Dashboards) */}
+        {/* Floating Center-Edge Desktop Sidebar Toggle Button */}
         <button
           type="button"
           onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
           title={isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
-          className="hidden md:flex absolute top-1/2 -right-3 -translate-y-1/2 z-40 h-6 w-6 rounded-full bg-white border border-[#E2E8F0] shadow-xs hover:shadow-md hover:border-[#002D62] text-slate-500 hover:text-[#002D62] hover:bg-[#F8F9FA] items-center justify-center transition-all cursor-pointer group"
+          className="hidden lg:flex absolute top-1/2 -right-3 -translate-y-1/2 z-40 h-6 w-6 rounded-full bg-white border border-[#E2E8F0] shadow-xs hover:shadow-md hover:border-[#002D62] text-slate-500 hover:text-[#002D62] hover:bg-[#F8F9FA] items-center justify-center transition-all cursor-pointer group"
         >
           {isSidebarCollapsed ? (
             <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 text-[#002D62]" />
@@ -674,186 +687,200 @@ export default function SuperAdminDashboard() {
           )}
         </button>
 
-        <div>
-          {/* Logo Header (Uniform across all Dashboards) */}
-          <div className="p-4 border-b border-white/10 flex items-center justify-between">
-            <Link href="/dashboard/superadmin" className={`flex items-center gap-2.5 ${isSidebarCollapsed ? "justify-center w-full" : ""}`}>
-              <div className="relative h-8 w-8 rounded-full p-0.5 bg-gradient-to-tr from-[#C5A059] to-[#002D62] shadow-sm shrink-0 overflow-hidden">
-                <img src="/fsuu_seal.jpg" alt="FSUU CCJE Seal" className="h-full w-full object-cover rounded-full" />
-              </div>
-              {!isSidebarCollapsed && (
-                <div className="min-w-0">
-                  <div className="font-bold text-white text-xs tracking-tight font-serif truncate">
-                    Urios CyberLearn
-                  </div>
-                  <div className="text-[10px] text-[#C5A059] font-mono truncate">FSUU CCJE SuperAdmin</div>
+        {/* Pinned Logo Header */}
+        <div className="p-4 border-b border-white/10 flex items-center justify-between shrink-0">
+          <Link
+            href="/dashboard/superadmin"
+            onClick={() => setMobileSidebarOpen(false)}
+            className={`flex items-center gap-2.5 min-w-0 ${isCompactSidebar ? "justify-center w-full" : ""}`}
+          >
+            <div className="relative h-8 w-8 rounded-full p-0.5 bg-gradient-to-tr from-[#C5A059] to-[#002D62] shadow-sm shrink-0 overflow-hidden">
+              <img src="/fsuu_seal.jpg" alt="FSUU CCJE Seal" className="h-full w-full object-cover rounded-full" />
+            </div>
+            {!isCompactSidebar && (
+              <div className="min-w-0">
+                <div className="font-bold text-white text-xs tracking-tight font-serif truncate">
+                  Urios CyberLearn
                 </div>
-              )}
-            </Link>
-          </div>
-
-          {/* Navigation Items */}
-          <div className="p-3 space-y-1.5 overflow-y-auto flex-1">
-            {!isSidebarCollapsed && (
-              <div className="px-3 pt-2 pb-1 text-[9.5px] font-bold uppercase tracking-wider text-slate-400 font-mono">
-                ENTERPRISE GOVERNANCE
+                <div className="text-[10px] text-[#C5A059] font-mono truncate">FSUU CCJE SuperAdmin</div>
               </div>
             )}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="Close navigation menu"
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-            {/* TAB: SYSTEM INFRASTRUCTURE */}
-            <button
-              onClick={() => setActiveTab("overview")}
-              title="System Infrastructure & SOC"
-              className={`w-full flex items-center ${
-                isSidebarCollapsed ? "justify-center px-0 py-3" : "justify-between px-3.5 py-2.5"
-              } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "overview"
-                  ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
-                  : "text-slate-300 hover:text-white hover:bg-white/5"
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Server className="h-4 w-4 text-[#C5A059] shrink-0" />
-                {!isSidebarCollapsed && <span>System Infrastructure</span>}
-              </div>
-              {!isSidebarCollapsed && (
-                <span className={`h-2 w-2 rounded-full ${maintenanceMode ? "bg-amber-400 animate-ping" : "bg-emerald-400"}`} />
-              )}
-            </button>
+        {/* Scrollable Navigation Items */}
+        <div className="p-3 space-y-1.5 overflow-y-auto overscroll-contain flex-1 min-h-0">
+          {!isCompactSidebar && (
+            <div className="px-3 pt-2 pb-1 text-[9.5px] font-bold uppercase tracking-wider text-slate-400 font-mono">
+              ENTERPRISE GOVERNANCE
+            </div>
+          )}
 
-            {/* TAB: SYSTEM ANALYTICS */}
-            <button
-              onClick={() => setActiveTab("analytics")}
-              title="System Analytics & Telemetry"
-              className={`w-full flex items-center ${
-                isSidebarCollapsed ? "justify-center px-0 py-3" : "justify-start gap-3 px-3.5 py-2.5"
-              } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "analytics"
-                  ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
-                  : "text-slate-300 hover:text-white hover:bg-white/5"
-              }`}
-            >
-              <BarChart3 className="h-4 w-4 text-[#C5A059] shrink-0" />
-              {!isSidebarCollapsed && <span>System Analytics</span>}
-            </button>
-
-            {/* TAB: USER MANAGEMENT */}
-            <button
-              onClick={() => setActiveTab("user-management")}
-              title="User Management & IAM"
-              className={`w-full flex items-center ${
-                isSidebarCollapsed ? "justify-center px-0 py-3" : "justify-between px-3.5 py-2.5"
-              } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "user-management"
-                  ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
-                  : "text-slate-300 hover:text-white hover:bg-white/5"
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Users className="h-4 w-4 text-[#C5A059] shrink-0" />
-                {!isSidebarCollapsed && <span>User Management</span>}
-              </div>
-              {!isSidebarCollapsed && (
-                <span className="text-[10px] bg-white/10 px-2 py-0.5 rounded-full font-mono text-[#C5A059] font-bold">
-                  {profiles.length}
-                </span>
-              )}
-            </button>
-
-            {/* TAB: SUPABASE & RLS POLICIES */}
-            <button
-              onClick={() => setActiveTab("db-security")}
-              title="Supabase & RLS Security"
-              className={`w-full flex items-center ${
-                isSidebarCollapsed ? "justify-center px-0 py-3" : "justify-between px-3.5 py-2.5"
-              } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "db-security"
-                  ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
-                  : "text-slate-300 hover:text-white hover:bg-white/5"
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Database className="h-4 w-4 text-[#C5A059] shrink-0" />
-                {!isSidebarCollapsed && <span>Supabase / RLS Matrix</span>}
-              </div>
-              {!isSidebarCollapsed && (
-                <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono">
-                  RLS
-                </span>
-              )}
-            </button>
-
-            {/* TAB: AUDIT LOGS */}
-            <button
-              onClick={() => setActiveTab("audit-logs")}
-              title="Institutional Audit Logs"
-              className={`w-full flex items-center ${
-                isSidebarCollapsed ? "justify-center px-0 py-3" : "justify-between px-3.5 py-2.5"
-              } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "audit-logs"
-                  ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
-                  : "text-slate-300 hover:text-white hover:bg-white/5"
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Activity className="h-4 w-4 text-[#C5A059] shrink-0" />
-                {!isSidebarCollapsed && <span>Security Audit Logs</span>}
-              </div>
-              {!isSidebarCollapsed && auditLogs.filter((l) => l.severity === "High").length > 0 && (
-                <span className="text-[10px] bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded-full font-mono font-bold">
-                  {auditLogs.filter((l) => l.severity === "High").length} Alert
-                </span>
-              )}
-            </button>
-
-            {!isSidebarCollapsed && (
-              <div className="pt-4 mt-4 border-t border-white/10 space-y-2">
-                <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400 font-mono px-3">
-                  Live Telemetry Strip
-                </div>
-                <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-2 text-[11px]">
-                  <div className="flex items-center justify-between font-mono text-[10px] text-slate-300">
-                    <span className="flex items-center gap-1.5">
-                      <Database className="h-3 w-3 text-[#C5A059]" /> DB Profiles
-                    </span>
-                    <span className="text-emerald-400 font-bold">{profiles.length} Active</span>
-                  </div>
-                  <div className="flex items-center justify-between font-mono text-[10px] text-slate-300">
-                    <span className="flex items-center gap-1.5">
-                      <Activity className="h-3 w-3 text-[#C5A059]" /> Audit Trail
-                    </span>
-                    <span className="text-emerald-400 font-bold">{auditLogs.length} Events</span>
-                  </div>
-                </div>
-              </div>
+          {/* TAB: SYSTEM INFRASTRUCTURE */}
+          <button
+            type="button"
+            onClick={() => { setActiveTab("overview"); setMobileSidebarOpen(false); }}
+            title="System Infrastructure & SOC"
+            className={`w-full flex items-center ${
+              isCompactSidebar ? "justify-center px-0 py-3" : "justify-between px-3.5 py-2.5"
+            } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === "overview"
+                ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
+                : "text-slate-300 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Server className="h-4 w-4 text-[#C5A059] shrink-0" />
+              {!isCompactSidebar && <span>System Infrastructure</span>}
+            </div>
+            {!isCompactSidebar && (
+              <span className={`h-2 w-2 rounded-full ${maintenanceMode ? "bg-amber-400 animate-ping" : "bg-emerald-400"}`} />
             )}
-          </div>
+          </button>
 
-          {/* User Profile & Sign Out Footer */}
-          <div className="p-3 border-t border-white/10 bg-black/20">
-            <div className={`flex items-center ${isSidebarCollapsed ? "justify-center" : "justify-between"} p-2 rounded-xl bg-white/5 border border-white/10`}>
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-8 w-8 rounded-lg bg-[#C5A059] flex items-center justify-center font-bold text-[#001F44] text-xs shadow-sm font-mono shrink-0">
-                  SA
-                </div>
-                {!isSidebarCollapsed && (
-                  <div className="min-w-0 flex-1 truncate">
-                    <div className="text-xs font-bold text-white truncate font-serif">Root Administrator</div>
-                    <div className="text-[10px] text-[#C5A059] font-mono truncate">FSUU IT & Data Center</div>
-                  </div>
-                )}
+          {/* TAB: SYSTEM ANALYTICS */}
+          <button
+            type="button"
+            onClick={() => { setActiveTab("analytics"); setMobileSidebarOpen(false); }}
+            title="System Analytics & Telemetry"
+            className={`w-full flex items-center ${
+              isCompactSidebar ? "justify-center px-0 py-3" : "justify-start gap-3 px-3.5 py-2.5"
+            } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === "analytics"
+                ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
+                : "text-slate-300 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <BarChart3 className="h-4 w-4 text-[#C5A059] shrink-0" />
+            {!isCompactSidebar && <span>System Analytics</span>}
+          </button>
+
+          {/* TAB: USER MANAGEMENT */}
+          <button
+            type="button"
+            onClick={() => { setActiveTab("user-management"); setMobileSidebarOpen(false); }}
+            title="User Management & IAM"
+            className={`w-full flex items-center ${
+              isCompactSidebar ? "justify-center px-0 py-3" : "justify-between px-3.5 py-2.5"
+            } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === "user-management"
+                ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
+                : "text-slate-300 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Users className="h-4 w-4 text-[#C5A059] shrink-0" />
+              {!isCompactSidebar && <span>User Management</span>}
+            </div>
+            {!isCompactSidebar && (
+              <span className="text-[10px] bg-white/10 px-2 py-0.5 rounded-full font-mono text-[#C5A059] font-bold">
+                {profiles.length}
+              </span>
+            )}
+          </button>
+
+          {/* TAB: SUPABASE & RLS POLICIES */}
+          <button
+            type="button"
+            onClick={() => { setActiveTab("db-security"); setMobileSidebarOpen(false); }}
+            title="Supabase & RLS Security"
+            className={`w-full flex items-center ${
+              isCompactSidebar ? "justify-center px-0 py-3" : "justify-between px-3.5 py-2.5"
+            } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === "db-security"
+                ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
+                : "text-slate-300 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Database className="h-4 w-4 text-[#C5A059] shrink-0" />
+              {!isCompactSidebar && <span>Supabase / RLS Matrix</span>}
+            </div>
+            {!isCompactSidebar && (
+              <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono">
+                RLS
+              </span>
+            )}
+          </button>
+
+          {/* TAB: AUDIT LOGS */}
+          <button
+            type="button"
+            onClick={() => { setActiveTab("audit-logs"); setMobileSidebarOpen(false); }}
+            title="Institutional Audit Logs"
+            className={`w-full flex items-center ${
+              isCompactSidebar ? "justify-center px-0 py-3" : "justify-between px-3.5 py-2.5"
+            } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === "audit-logs"
+                ? "bg-[#002D62] text-white shadow-md border-l-4 border-[#C5A059]"
+                : "text-slate-300 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Activity className="h-4 w-4 text-[#C5A059] shrink-0" />
+              {!isCompactSidebar && <span>Security Audit Logs</span>}
+            </div>
+            {!isCompactSidebar && auditLogs.filter((l) => l.severity === "High").length > 0 && (
+              <span className="text-[10px] bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded-full font-mono font-bold">
+                {auditLogs.filter((l) => l.severity === "High").length} Alert
+              </span>
+            )}
+          </button>
+
+          {!isCompactSidebar && (
+            <div className="pt-4 mt-4 border-t border-white/10 space-y-2">
+              <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400 font-mono px-3">
+                Live Telemetry Strip
               </div>
+              <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-2 text-[11px]">
+                <div className="flex items-center justify-between font-mono text-[10px] text-slate-300">
+                  <span className="flex items-center gap-1.5">
+                    <Database className="h-3 w-3 text-[#C5A059]" /> DB Profiles
+                  </span>
+                  <span className="text-emerald-400 font-bold">{profiles.length} Active</span>
+                </div>
+                <div className="flex items-center justify-between font-mono text-[10px] text-slate-300">
+                  <span className="flex items-center gap-1.5">
+                    <Activity className="h-3 w-3 text-[#C5A059]" /> Audit Trail
+                  </span>
+                  <span className="text-emerald-400 font-bold">{auditLogs.length} Events</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
 
-              {!isSidebarCollapsed && (
-                <button
-                  onClick={handleLogout}
-                  title="Sign Out"
-                  className="p-1.5 rounded-md text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors shrink-0 cursor-pointer ml-1"
-                >
-                  <LogOut className="h-4 w-4" />
-                </button>
+        {/* Pinned User Profile & Sign Out Footer */}
+        <div className="p-3 border-t border-white/10 bg-black/20 shrink-0">
+          <div className={`flex items-center ${isCompactSidebar ? "flex-col gap-2 justify-center" : "justify-between"} p-2 rounded-xl bg-white/5 border border-white/10`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-8 w-8 rounded-lg bg-[#C5A059] flex items-center justify-center font-bold text-[#001F44] text-xs shadow-sm font-mono shrink-0">
+                SA
+              </div>
+              {!isCompactSidebar && (
+                <div className="min-w-0 flex-1 truncate">
+                  <div className="text-xs font-bold text-white truncate font-serif">Root Administrator</div>
+                  <div className="text-[10px] text-[#C5A059] font-mono truncate">FSUU IT &amp; Data Center</div>
+                </div>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign Out"
+              className="p-1.5 rounded-md text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors shrink-0 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </aside>
@@ -861,12 +888,21 @@ export default function SuperAdminDashboard() {
       {/* ========================================================= */}
       {/* 2. MAIN EXECUTIVE CONTROL WORKBENCH                      */}
       {/* ========================================================= */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      <div className="flex-1 flex flex-col min-w-0">
         {/* Top Minimal Header Bar (Uniform across all Dashboards) */}
-        <header className="h-14 bg-white border-b border-[#EAEAEA] px-6 flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-3 text-xs">
-            <span className="font-bold text-[#002D62] font-serif tracking-tight text-xs sm:text-sm">
-              FATHER SATURNINO URIOS UNIVERSITY
+        <header className="h-14 bg-white border-b border-[#EAEAEA] px-3 sm:px-6 flex items-center justify-between sticky top-0 z-20">
+          <div className="flex items-center gap-2.5 text-xs min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(!mobileSidebarOpen)}
+              className="lg:hidden p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200 shrink-0"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileSidebarOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+            <span className="font-bold text-[#002D62] font-serif tracking-tight text-xs sm:text-sm truncate">
+              <span className="sm:hidden">Urios CyberLearn</span>
+              <span className="hidden sm:inline">FATHER SATURNINO URIOS UNIVERSITY</span>
             </span>
             <Badge className="bg-[#001F44] text-[#C5A059] border border-[#C5A059]/30 text-[10px] font-mono hidden sm:inline-flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />

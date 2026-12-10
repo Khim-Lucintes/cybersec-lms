@@ -55,8 +55,10 @@ import {
   Bell,
   Key,
   ClipboardList,
+  ClipboardCheck,
   Terminal,
-  LogOut
+  LogOut,
+  Menu
 } from "lucide-react";
 import {
   COURSE_INFO,
@@ -74,9 +76,9 @@ import {
 } from "@/lib/practicumService";
 import { getCohortRoster } from "@/lib/rosterService";
 import { getAuditLogs } from "@/lib/superAdminService";
-import { supabase } from "@/lib/supabaseClient";
-import VideoCoursesCMS from "@/components/VideoCoursesCMS";
+import { supabase, getAuthRedirectUrl } from "@/lib/supabaseClient";
 import CaseMissionsManager from "@/components/CaseMissionsManager";
+import LessonAssessmentsManager from "@/components/LessonAssessmentsManager";
 import { subscribeToMaintenanceStatus } from "@/lib/maintenanceService";
 
 // Shadcn UI Components
@@ -240,6 +242,7 @@ export default function AdminDashboard() {
 
   // System Maintenance Status
   const [maintenanceInfo, setMaintenanceInfo] = useState({ active: false });
+  const [selectedAssessmentLessonKey, setSelectedAssessmentLessonKey] = useState(null);
 
   useEffect(() => {
     const unsub = subscribeToMaintenanceStatus((status) => {
@@ -380,6 +383,7 @@ export default function AdminDashboard() {
 
   // Sidebar Collapse state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Dynamic Grade Curve State
   const [gradeCurveOffset, setGradeCurveOffset] = useState(0);
@@ -509,7 +513,7 @@ export default function AdminDashboard() {
       action: async () => {
         setConfirmDialog((prev) => ({ ...prev, open: false }));
         try {
-          const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/reset-password` : undefined;
+          const redirectUrl = getAuthRedirectUrl("/reset-password");
           const { error } = await supabase.auth.resetPasswordForEmail(email, {
             redirectTo: redirectUrl,
           });
@@ -1008,20 +1012,33 @@ export default function AdminDashboard() {
     return null;
   }
 
+  const isCompactSidebar = sidebarCollapsed && !mobileSidebarOpen;
+
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-[#1E293B] flex flex-col md:flex-row font-sans selection:bg-[#002D62] selection:text-white">
-      {/* 1. Deep Navy Collapsible Sidebar */}
+    <div className="min-h-screen bg-[#FAFAFA] text-[#1E293B] flex flex-col lg:flex-row font-sans selection:bg-[#002D62] selection:text-white overflow-x-clip w-full max-w-full">
+      {/* Mobile & Tablet Sidebar Backdrop */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 lg:hidden"
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* 1. Deep Navy Responsive Collapsible Sidebar */}
       <aside
         className={`${
-          sidebarCollapsed ? "md:w-20" : "md:w-64"
-        } w-full bg-[#001F44] text-white flex flex-col justify-between shrink-0 md:h-screen md:sticky md:top-0 z-30 transition-all duration-300 ease-in-out shadow-lg relative`}
+          sidebarCollapsed ? "lg:w-20" : "lg:w-64"
+        } ${
+          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        } lg:translate-x-0 fixed lg:sticky inset-y-0 top-0 left-0 w-[85vw] max-w-72 bg-[#001F44] text-white flex flex-col shrink-0 h-dvh z-50 lg:z-30 transition-[width,transform] duration-300 ease-in-out shadow-xl lg:shadow-lg`}
       >
-        {/* Floating Center-Edge Sidebar Toggle Button (Same as Student Dashboard) */}
+        {/* Floating Center-Edge Desktop Sidebar Toggle Button */}
         <button
           type="button"
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
           title={sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
-          className="hidden md:flex absolute top-1/2 -right-3 -translate-y-1/2 z-40 h-6 w-6 rounded-full bg-white border border-[#E2E8F0] shadow-xs hover:shadow-md hover:border-[#002D62] text-slate-500 hover:text-[#002D62] hover:bg-[#F8F9FA] items-center justify-center transition-all cursor-pointer group"
+          className="hidden lg:flex absolute top-1/2 -right-3 -translate-y-1/2 z-40 h-6 w-6 rounded-full bg-white border border-[#E2E8F0] shadow-xs hover:shadow-md hover:border-[#002D62] text-slate-500 hover:text-[#002D62] hover:bg-[#F8F9FA] items-center justify-center transition-all cursor-pointer group"
         >
           {sidebarCollapsed ? (
             <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 text-[#002D62]" />
@@ -1030,26 +1047,39 @@ export default function AdminDashboard() {
           )}
         </button>
 
-        <div>
-          {/* Logo Header */}
-          <div className="p-4 border-b border-white/10 flex items-center justify-between">
-            <Link href="/dashboard/admin" className={`flex items-center gap-2.5 ${sidebarCollapsed ? "justify-center w-full" : ""}`}>
-              <div className="relative h-8 w-8 rounded-full p-0.5 bg-gradient-to-tr from-[#C5A059] to-[#002D62] shadow-sm shrink-0 overflow-hidden">
-                <img src="/fsuu_seal.jpg" alt="FSUU CCJE Seal" className="h-full w-full object-cover rounded-full" />
-              </div>
-              {!sidebarCollapsed && (
-                <div className="min-w-0">
-                  <div className="font-bold text-white text-xs tracking-tight font-serif truncate">
-                    Urios CyberLearn
-                  </div>
-                  <div className="text-[10px] text-[#C5A059] font-mono truncate">FSUU CCJE Criminology</div>
+        {/* Pinned Logo Header */}
+        <div className="p-4 border-b border-white/10 flex items-center justify-between shrink-0">
+          <Link
+            href="/dashboard/admin"
+            onClick={() => setMobileSidebarOpen(false)}
+            className={`flex items-center gap-2.5 min-w-0 ${isCompactSidebar ? "justify-center w-full" : ""}`}
+          >
+            <div className="relative h-8 w-8 rounded-full p-0.5 bg-gradient-to-tr from-[#C5A059] to-[#002D62] shadow-sm shrink-0 overflow-hidden">
+              <img src="/fsuu_seal.jpg" alt="FSUU CCJE Seal" className="h-full w-full object-cover rounded-full" />
+            </div>
+            {!isCompactSidebar && (
+              <div className="min-w-0">
+                <div className="font-bold text-white text-xs tracking-tight font-serif truncate">
+                  Urios CyberLearn
                 </div>
-              )}
-            </Link>
-          </div>
+                <div className="text-[10px] text-[#C5A059] font-mono truncate">FSUU CCJE Criminology</div>
+              </div>
+            )}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="Close navigation menu"
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
+        {/* Scrollable Middle Area (Metrics + Navigation Links) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {/* Quick Metrics Bar in Sidebar */}
-          {!sidebarCollapsed && (
+          {!isCompactSidebar && (
             <div className="p-3.5 mx-3 my-3 bg-white/5 rounded-xl border border-white/10 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-slate-300">Cohort Average</span>
@@ -1086,7 +1116,7 @@ export default function AdminDashboard() {
               {
                 group: "COURSEWARE & CMS",
                 items: [
-                  { id: "courses-cms", label: "Video Lessons CMS", icon: BookOpen },
+                  { id: "lesson-assessments", label: "Lessons & Assessments", icon: BookOpen },
                   { id: "curriculum-mgmt", label: "Curriculum & Units", icon: Layers },
                   { id: "grading-matrix", label: "Syllabus Formula", icon: Award },
                 ]
@@ -1101,7 +1131,7 @@ export default function AdminDashboard() {
               }
             ].map((section, sIdx) => (
               <div key={sIdx} className="space-y-0.5">
-                {!sidebarCollapsed && (
+                {!isCompactSidebar && (
                   <div className="text-[9.5px] font-mono font-bold text-slate-400/80 uppercase tracking-wider px-3 py-1">
                     {section.group}
                   </div>
@@ -1113,10 +1143,11 @@ export default function AdminDashboard() {
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setActiveSection(item.id)}
-                      title={sidebarCollapsed ? item.label : undefined}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                        sidebarCollapsed ? "justify-center" : ""
+                      type="button"
+                      onClick={() => { setActiveSection(item.id); setMobileSidebarOpen(false); }}
+                      title={isCompactSidebar ? item.label : undefined}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                        isCompactSidebar ? "justify-center" : ""
                       } ${
                         isActive
                           ? "bg-gradient-to-r from-[#002D62] to-[#00387A] text-white font-semibold shadow-sm border-l-3 border-[#C5A059]"
@@ -1125,9 +1156,9 @@ export default function AdminDashboard() {
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-[#C5A059]" : "text-slate-400"}`} />
-                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                        {!isCompactSidebar && <span className="truncate">{item.label}</span>}
                       </div>
-                      {!sidebarCollapsed && item.badge && (
+                      {!isCompactSidebar && item.badge && (
                         <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded-full font-bold">
                           {item.badge}
                         </span>
@@ -1140,14 +1171,14 @@ export default function AdminDashboard() {
           </nav>
         </div>
 
-        {/* Instructor Profile & Logout Footer */}
-        <div className="p-3 border-t border-white/10 bg-black/20">
-          <div className={`flex items-center justify-between p-1 rounded-lg hover:bg-white/5 transition-colors ${sidebarCollapsed ? "flex-col gap-2 justify-center" : ""}`}>
+        {/* Pinned Bottom Instructor Profile & Logout Footer */}
+        <div className="p-3 border-t border-white/10 bg-black/20 shrink-0">
+          <div className={`flex items-center justify-between p-1 rounded-lg hover:bg-white/5 transition-colors ${isCompactSidebar ? "flex-col gap-2 justify-center" : ""}`}>
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="h-8 w-8 rounded-lg bg-[#C5A059] flex items-center justify-center font-bold text-[#001F44] text-xs shrink-0 shadow-sm font-mono">
                 {facultyProfile.name.split(" ").filter(Boolean).map(n => n.replace(/[^A-Za-z]/g, "")[0]).filter(Boolean).slice(-2).join("").toUpperCase() || "RN"}
               </div>
-              {!sidebarCollapsed && (
+              {!isCompactSidebar && (
                 <div className="min-w-0 flex-1 truncate">
                   <div className="text-xs font-bold text-white truncate font-serif">{facultyProfile.name}</div>
                   <div className="text-[10px] text-[#C5A059] font-mono truncate">{facultyProfile.title || "Dean / Lead Instructor"}</div>
@@ -1156,6 +1187,7 @@ export default function AdminDashboard() {
             </div>
 
             <button
+              type="button"
               onClick={handleLogout}
               title="Sign Out"
               className="p-1.5 rounded-md text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors shrink-0 cursor-pointer"
@@ -1169,10 +1201,19 @@ export default function AdminDashboard() {
       {/* 2. Main Administration Workspace */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Minimal Header Bar */}
-        <header className="h-14 bg-white border-b border-[#EAEAEA] px-6 flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-3 text-xs">
-            <span className="font-bold text-[#002D62] font-serif tracking-tight text-xs sm:text-sm">
-              FATHER SATURNINO URIOS UNIVERSITY
+        <header className="h-14 bg-white border-b border-[#EAEAEA] px-3 sm:px-6 flex items-center justify-between sticky top-0 z-20">
+          <div className="flex items-center gap-2.5 text-xs min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(!mobileSidebarOpen)}
+              className="lg:hidden p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200 shrink-0"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileSidebarOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+            <span className="font-bold text-[#002D62] font-serif tracking-tight text-xs sm:text-sm truncate">
+              <span className="sm:hidden">Urios CyberLearn</span>
+              <span className="hidden sm:inline">FATHER SATURNINO URIOS UNIVERSITY</span>
             </span>
             <Badge className="bg-[#002D62] text-white text-[10px] font-mono hidden sm:inline-flex">
               Faculty Admin
@@ -1193,7 +1234,7 @@ export default function AdminDashboard() {
             </Button>
 
             {showMessages && (
-              <div className="absolute top-12 right-40 w-80 bg-white border border-[#EAEAEA] rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 flex flex-col">
+              <div className="fixed sm:absolute top-14 sm:top-12 left-4 right-4 sm:left-auto sm:right-16 w-auto sm:w-80 max-w-[calc(100vw-2rem)] bg-white border border-[#EAEAEA] rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 flex flex-col">
                 <div className="p-3 border-b border-[#EAEAEA] flex items-center justify-between bg-[#F8F9FA]">
                   <h3 className="text-xs font-bold text-[#002D62] font-serif">Student Inquiries</h3>
                   {unreadMessagesCount > 0 && (
@@ -1296,7 +1337,7 @@ export default function AdminDashboard() {
             </Button>
 
             {showNotifications && (
-              <div className="absolute top-12 right-28 w-80 bg-white border border-[#EAEAEA] rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
+              <div className="fixed sm:absolute top-14 sm:top-12 left-4 right-4 sm:left-auto sm:right-8 w-auto sm:w-80 max-w-[calc(100vw-2rem)] bg-white border border-[#EAEAEA] rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
                 <div className="p-3 border-b border-[#EAEAEA] flex items-center justify-between bg-[#F8F9FA]">
                   <div className="flex items-center gap-2">
                     <h3 className="text-xs font-bold text-[#002D62] font-serif">System Alerts</h3>
@@ -3047,9 +3088,12 @@ export default function AdminDashboard() {
             <CaseMissionsManager />
           )}
 
-          {/* SECTION: VIDEO COURSES CMS (PHASE 8/9) */}
-          {activeSection === "courses-cms" && (
-            <VideoCoursesCMS />
+          {/* SECTION: UNIFIED LESSONS & ASSESSMENTS MANAGER */}
+          {activeSection === "lesson-assessments" && (
+            <LessonAssessmentsManager
+              initialLessonKey={selectedAssessmentLessonKey}
+              facultyName={facultyProfile.name || "Faculty Instructor"}
+            />
           )}
 
           {/* SECTION 3: DYNAMIC SYLLABUS & UNIT EDITOR (PHASE 5) */}

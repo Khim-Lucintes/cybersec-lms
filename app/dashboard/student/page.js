@@ -38,7 +38,6 @@ import {
   Medal,
   Lock,
   Gavel,
-  BookMarked,
   Lightbulb,
   Timer,
   Info,
@@ -51,7 +50,6 @@ import {
   Network,
   Radio,
   Wifi,
-  Filter as FilterIcon,
   MapPin,
   Compass,
   Globe,
@@ -63,16 +61,10 @@ import {
   Plus,
   Loader2,
   ExternalLink,
-  RefreshCw
+  RefreshCw,
+  ClipboardCheck
 } from "lucide-react";
 import { COURSE_INFO, SYLLABUS_MODULES, getSavedModules, fetchDynamicModules } from "@/lib/curriculum";
-import {
-  SANS_RESOURCES,
-  getSansResourcesForLesson,
-  getSansCheatSheets,
-  getSansWhitepapers,
-  getSansResourcesByUnit
-} from "@/lib/sansResources";
 import { LAB_DATA } from "@/lib/labData";
 import { BADGES_DATA } from "@/lib/badgeData";
 import { SYLLABUS_QUIZZES } from "@/lib/quizData";
@@ -80,6 +72,20 @@ import { LESSON_DETAILS } from "@/lib/lessonDetails";
 import { LessonAudioPlayer } from "@/components/LessonAudioPlayer";
 import { ForensicSkeletonLoader } from "@/components/RouteLoadingBar";
 import ForensicTerminalSandbox from "@/components/ForensicTerminalSandbox";
+import LessonAssessmentActivity from "@/components/LessonAssessmentActivity";
+import StudentAssessmentsHub from "@/components/StudentAssessmentsHub";
+import StudentLessonStudio from "@/components/StudentLessonStudio";
+import StudentOverviewDashboard from "@/components/StudentOverviewDashboard";
+import {
+  ACTIVITY_TYPES,
+  ALL_ACTIVITY_TYPE_IDS,
+  getAllStudentAttempts,
+  getLessonAssessment,
+  fetchAllLessonAssessments,
+  subscribeToLessonAssessments,
+  subscribeToCourseContent,
+  getHiddenLessonsMap
+} from "@/lib/lessonAssessmentsService";
 import { supabase } from "@/lib/supabaseClient";
 import { submitPracticumLab, getStudentCompletedModules } from "@/lib/practicumService";
 import { getStudentGrades } from "@/lib/gradeService";
@@ -140,38 +146,60 @@ export default function StudentDashboard() {
   const [dynamicCourseData, setDynamicCourseData] = useState({ sections: [] });
 
   useEffect(() => {
+    let active = true;
+
     async function loadDynamicCourses() {
       try {
         const { data: secData } = await supabase.from('course_sections').select('*').order('sort_order', { ascending: true });
         const { data: lesData } = await supabase.from('course_lessons').select('*').order('sort_order', { ascending: true });
-        if (secData && secData.length > 0) {
-          const formatted = {
-            sections: secData.map(sec => ({
-              id: sec.id,
-              title: sec.title,
-              lessons: (lesData || []).filter(l => l.section_id === sec.id).map(l => ({
-                id: l.id,
-                lessonRef: l.lesson_ref,
-                title: l.title,
-                description: l.description,
-                notes: l.notes,
-                video_url: l.video_url,
-                reading_content: l.reading_content,
-                download_url: l.download_url,
-                download_type: l.download_type,
-                is_locked: l.is_locked,
-                type: "video"
-              }))
+        if (!active) return;
+
+        const formatted = {
+          sections: (secData || []).map(sec => ({
+            id: sec.id,
+            title: sec.title,
+            description: sec.description || "",
+            lessons: (lesData || []).filter(l => l.section_id === sec.id).map(l => ({
+              id: l.id,
+              lessonRef: l.lesson_ref,
+              title: l.title,
+              description: l.description,
+              notes: l.notes,
+              video_url: l.video_url,
+              reading_content: l.reading_content,
+              download_url: l.download_url,
+              download_type: l.download_type,
+              is_locked: l.is_locked,
+              is_hidden: Boolean(l.is_hidden),
+              sort_order: l.sort_order ?? 0,
+              type: "video"
             }))
-          };
-          setDynamicCourseData(formatted);
-          if (formatted.sections[0]?.lessons[0]) {
-            setIntroCourseActiveVideo(formatted.sections[0].lessons[0].id);
-          }
-        }
+          }))
+        };
+        setDynamicCourseData(formatted);
+        setIntroCourseActiveVideo((prev) => {
+          const allIds = formatted.sections.flatMap((s) => s.lessons.map((l) => l.id));
+          if (prev && allIds.includes(prev)) return prev;
+          return allIds[0] || null;
+        });
       } catch (e) { console.error("Error loading dynamic courses:", e); }
     }
+
     loadDynamicCourses();
+
+    const unsubCourse = subscribeToCourseContent(() => {
+      if (active) loadDynamicCourses();
+    });
+    const onFocus = () => {
+      if (active) loadDynamicCourses();
+    };
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      active = false;
+      unsubCourse();
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   // Profile & Loading state
@@ -342,6 +370,7 @@ export default function StudentDashboard() {
 
   // Sidebar Collapse / Toggle State
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Navigation
   const [syllabusModules, setSyllabusModules] = useState(SYLLABUS_MODULES);
@@ -594,15 +623,15 @@ export default function StudentDashboard() {
       }
     },
     {
-      id: "tool-sans-vault",
-      title: "SANS DFIR Academic Reference Vault",
-      category: "labs",
-      categoryLabel: "Academic Library",
-      description: "Canonical SANS Institute research whitepapers, memory analysis cheat sheets, and field acquisition cheat sheets.",
-      keywords: "sans institute dfir vault whitepapers cheat sheets posters memory forensics network analysis",
-      icon: BookMarked,
+      id: "tool-assessments",
+      title: "Assessments & Quizzes",
+      category: "academics",
+      categoryLabel: "Evaluations",
+      description: "Complete timed quizzes, identification drills, matching exercises, and situational analyses for CDI 409 lessons.",
+      keywords: "assessments quizzes multiple choice true false identification matching situational analysis grades",
+      icon: ClipboardCheck,
       action: () => {
-        setNavSection("sans-vault");
+        setNavSection("assessments");
       }
     },
     {
@@ -677,13 +706,31 @@ export default function StudentDashboard() {
   // Intro Course State
   const [introCourseActiveVideo, setIntroCourseActiveVideo] = useState("vid-1");
   const [introCourseActiveTab, setIntroCourseActiveTab] = useState("overview");
+  const [fallbackAssessmentUnit, setFallbackAssessmentUnit] = useState("lesson-1");
+  const [lessonAssessmentTick, setLessonAssessmentTick] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let active = true;
+    fetchAllLessonAssessments().then(() => {
+      if (active) setLessonAssessmentTick((prev) => prev + 1);
+    });
+    const unsub = subscribeToLessonAssessments(() => {
+      if (active) setLessonAssessmentTick((prev) => prev + 1);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  const studentAssessmentUserId = currentUser?.id || userProfile.id || "guest-student";
+  const allLessonAttempts = useMemo(() => {
+    void lessonAssessmentTick;
+    return getAllStudentAttempts(studentAssessmentUserId);
+  }, [studentAssessmentUserId, lessonAssessmentTick]);
 
 
-
-  // SANS DFIR Vault State
-  const [sansSearchQuery, setSansSearchQuery] = useState("");
-  const [sansSelectedType, setSansSelectedType] = useState("all");
-  const [sansSelectedUnit, setSansSelectedUnit] = useState("all");
 
   // === Dynamic State for ALL 8 Crime Labs ===
   // Lab 1 (Threat Vectors)
@@ -1178,21 +1225,35 @@ export default function StudentDashboard() {
     return null;
   }
 
+  const isCompactSidebar = sidebarCollapsed && !mobileSidebarOpen;
+
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-[#1E293B] flex flex-col md:flex-row font-sans selection:bg-[#002D62] selection:text-white">
+    <div className="min-h-screen bg-[#FAFAFA] text-[#1E293B] flex flex-col lg:flex-row font-sans selection:bg-[#002D62] selection:text-white overflow-x-clip w-full max-w-full">
 
 
-      {/* 1. Sleek Minimal Sidebar with Toggle Switch */}
+      {/* Mobile & Tablet Sidebar Backdrop */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 lg:hidden"
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* 1. Sleek Minimal Responsive Sidebar with Toggle Switch */}
       <aside
-        className={`${sidebarCollapsed ? "md:w-20" : "md:w-64"
-          } w-full bg-white border-r border-[#EAEAEA] flex flex-col justify-between shrink-0 md:h-screen md:sticky md:top-0 z-30 transition-all duration-300 ease-in-out relative`}
+        className={`${
+          sidebarCollapsed ? "lg:w-20" : "lg:w-64"
+        } ${
+          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        } lg:translate-x-0 fixed lg:sticky inset-y-0 top-0 left-0 w-[85vw] max-w-72 bg-white border-r border-[#EAEAEA] flex flex-col shrink-0 h-dvh z-50 lg:z-30 transition-[width,transform] duration-300 ease-in-out shadow-xl lg:shadow-none`}
       >
-        {/* Floating Center-Edge Sidebar Toggle Button */}
+        {/* Floating Center-Edge Desktop Sidebar Toggle Button */}
         <button
           type="button"
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
           title={sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
-          className="hidden md:flex absolute top-1/2 -right-3 -translate-y-1/2 z-40 h-6 w-6 rounded-full bg-white border border-[#E2E8F0] shadow-xs hover:shadow-md hover:border-[#002D62] text-slate-500 hover:text-[#002D62] hover:bg-[#F8F9FA] items-center justify-center transition-all cursor-pointer group"
+          className="hidden lg:flex absolute top-1/2 -right-3 -translate-y-1/2 z-40 h-6 w-6 rounded-full bg-white border border-[#E2E8F0] shadow-xs hover:shadow-md hover:border-[#002D62] text-slate-500 hover:text-[#002D62] hover:bg-[#F8F9FA] items-center justify-center transition-all cursor-pointer group"
         >
           {sidebarCollapsed ? (
             <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 text-[#002D62]" />
@@ -1201,25 +1262,41 @@ export default function StudentDashboard() {
           )}
         </button>
 
-        <div>
-          {/* Logo Header */}
-          <div className="p-4 border-b border-[#F0F0F0] flex items-center justify-between">
-            <Link href="/dashboard/student" onClick={() => setNavSection("overview")} className={`flex items-center gap-2.5 ${sidebarCollapsed ? "justify-center w-full" : ""}`}>
-              <div className="relative h-8 w-8 rounded-full p-0.5 bg-gradient-to-tr from-[#C5A059] to-[#002D62] shadow-sm shrink-0 overflow-hidden">
-                <img src="/fsuu_seal.jpg" alt="FSUU CCJE Seal" className="h-full w-full object-cover rounded-full" />
-              </div>
-              {!sidebarCollapsed && (
-                <div className="min-w-0">
-                  <div className="font-bold text-[#002D62] text-xs tracking-tight font-serif truncate">
-                    Urios CyberLearn
-                  </div>
-                  <div className="text-[10px] text-[#666] font-mono truncate">FSUU CCJE Criminology</div>
+        {/* Pinned Logo Header */}
+        <div className="p-4 border-b border-[#F0F0F0] flex items-center justify-between shrink-0">
+          <Link
+            href="/dashboard/student"
+            onClick={() => {
+              setNavSection("overview");
+              setMobileSidebarOpen(false);
+            }}
+            className={`flex items-center gap-2.5 min-w-0 ${isCompactSidebar ? "justify-center w-full" : ""}`}
+          >
+            <div className="relative h-8 w-8 rounded-full p-0.5 bg-gradient-to-tr from-[#C5A059] to-[#002D62] shadow-sm shrink-0 overflow-hidden">
+              <img src="/fsuu_seal.jpg" alt="FSUU CCJE Seal" className="h-full w-full object-cover rounded-full" />
+            </div>
+            {!isCompactSidebar && (
+              <div className="min-w-0">
+                <div className="font-bold text-[#002D62] text-xs tracking-tight font-serif truncate">
+                  Urios CyberLearn
                 </div>
-              )}
-            </Link>
-          </div>
+                <div className="text-[10px] text-[#666] font-mono truncate">FSUU CCJE Criminology</div>
+              </div>
+            )}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="Close navigation menu"
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 cursor-pointer shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-          {!sidebarCollapsed && (
+        {/* Scrollable Middle Content (Progress + Navigation Links) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          {!isCompactSidebar && (
             <div className="p-4 mx-3 my-3 bg-[#F8F9FA] rounded-xl border border-[#EFEFEF] space-y-2.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-semibold text-[#002D62]">Lesson Progress</span>
@@ -1239,25 +1316,20 @@ export default function StudentDashboard() {
           )}
 
           {/* Navigation Links (Genuine Dynamic Student Features) */}
-          <nav className="p-2.5 space-y-3 overflow-y-auto max-h-[calc(100vh-250px)]">
+          <nav className="p-2.5 space-y-3">
             {[
               {
                 category: "Academics",
                 items: [
                   { id: "overview", label: "Student Overview", icon: LayoutDashboard },
-                  { id: "intro-course", label: "Lessons & Syllabus", icon: BookOpen }
+                  { id: "intro-course", label: "Lessons", icon: BookOpen },
+                  { id: "assessments", label: "Assessments", icon: ClipboardCheck }
                 ]
               },
               {
                 category: "Forensic Practicum",
                 items: [
                   { id: "forensic-sandbox", label: "Forensic Terminal", icon: Terminal }
-                ]
-              },
-              {
-                category: "Research & DFIR",
-                items: [
-                  { id: "sans-vault", label: "SANS DFIR Vault", icon: BookMarked }
                 ]
               },
               {
@@ -1269,7 +1341,7 @@ export default function StudentDashboard() {
               }
             ].map((section, sIdx) => (
               <div key={sIdx} className="space-y-0.5">
-                {!sidebarCollapsed && (
+                {!isCompactSidebar && (
                   <div className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider px-3 py-1">
                     {section.category}
                   </div>
@@ -1281,13 +1353,15 @@ export default function StudentDashboard() {
                   return (
                     <button
                       key={item.id}
+                      type="button"
                       onClick={() => {
                         setNavSection(item.id);
                         if (item.id === "curriculum") setActiveTab("overview");
+                        setMobileSidebarOpen(false);
                       }}
-                      title={sidebarCollapsed ? item.label : undefined}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
-                        sidebarCollapsed ? "justify-center" : ""
+                      title={isCompactSidebar ? item.label : undefined}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                        isCompactSidebar ? "justify-center" : ""
                       } ${
                         isActive
                           ? "bg-[#002D62] text-white font-semibold shadow-xs"
@@ -1295,7 +1369,7 @@ export default function StudentDashboard() {
                       }`}
                     >
                       <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-[#C5A059]" : "text-slate-500"}`} />
-                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      {!isCompactSidebar && <span className="truncate">{item.label}</span>}
                     </button>
                   );
                 })}
@@ -1304,17 +1378,18 @@ export default function StudentDashboard() {
           </nav>
         </div>
 
-        {/* Minimal User Profile & Logout */}
-        <div className="p-3 border-t border-[#F0F0F0] bg-white">
+        {/* Pinned Bottom User Profile & Logout */}
+        <div className="p-3 border-t border-[#F0F0F0] bg-white shrink-0">
           <div
-            className={`flex items-center justify-between p-1.5 rounded-lg hover:bg-[#F8F9FA] transition-colors ${sidebarCollapsed ? "justify-center" : ""
-              }`}
+            className={`flex items-center justify-between p-1.5 rounded-lg hover:bg-[#F8F9FA] transition-colors ${
+              isCompactSidebar ? "flex-col gap-2 justify-center" : ""
+            }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="h-7 w-7 rounded-full bg-[#002D62] text-white flex items-center justify-center font-bold text-[10px] shrink-0 font-mono">
                 {userProfile.name.split(" ").map((n) => n[0]).slice(0, 2).join("")}
               </div>
-              {!sidebarCollapsed && (
+              {!isCompactSidebar && (
                 <div className="min-w-0 truncate">
                   <div className="text-xs font-semibold text-[#1E293B] truncate">{userProfile.name}</div>
                   <div className="text-[10px] text-[#777] font-mono truncate">{userProfile.id}</div>
@@ -1322,15 +1397,14 @@ export default function StudentDashboard() {
               )}
             </div>
 
-            {!sidebarCollapsed && (
-              <button
-                onClick={handleLogout}
-                title="Sign Out"
-                className="p-1.5 rounded-md text-[#777] hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign Out"
+              className="p-1.5 rounded-md text-[#777] hover:text-red-600 hover:bg-red-50 transition-colors shrink-0 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </aside>
@@ -1339,7 +1413,7 @@ export default function StudentDashboard() {
       <main className="flex-1 flex flex-col min-w-0 bg-[#FAFAFA]">
         {/* Student View Banner for Instructors & SuperAdmins */}
         {isFacultyPreview && (
-          <div className="bg-[#002D62] text-white px-4 py-2.5 flex items-center justify-between text-xs sticky top-0 z-30 border-b border-[#C5A059]/40 shadow-sm">
+          <div className="bg-[#002D62] text-white px-4 py-2.5 flex items-center justify-between text-xs z-30 border-b border-[#C5A059]/40 shadow-sm">
             <div className="flex items-center gap-2.5">
               <Badge className="bg-[#C5A059] text-[#001F44] font-bold text-[10px] font-mono tracking-wider">
                 STUDENT PREVIEW MODE
@@ -1358,10 +1432,19 @@ export default function StudentDashboard() {
           </div>
         )}
 
-        <header className="h-14 bg-white border-b border-[#EAEAEA] px-6 flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-3 text-xs">
-            <span className="font-bold text-[#002D62] font-serif tracking-tight text-xs sm:text-sm">
-              FATHER SATURNINO URIOS UNIVERSITY
+        <header className="h-14 bg-white border-b border-[#EAEAEA] px-3 sm:px-6 flex items-center justify-between sticky top-0 z-20">
+          <div className="flex items-center gap-2.5 text-xs min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(!mobileSidebarOpen)}
+              className="lg:hidden p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200 shrink-0"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileSidebarOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+            <span className="font-bold text-[#002D62] font-serif tracking-tight text-xs sm:text-sm truncate">
+              <span className="sm:hidden">Urios CyberLearn</span>
+              <span className="hidden sm:inline">FATHER SATURNINO URIOS UNIVERSITY</span>
             </span>
             <Badge className={`text-[10px] font-mono hidden sm:inline-flex ${isFacultyPreview ? "bg-amber-100 text-amber-900 border border-amber-300" : "bg-slate-100 text-[#002D62] border border-slate-200"}`}>
               {isFacultyPreview ? "Preview Mode" : "Student Portal"}
@@ -1382,7 +1465,7 @@ export default function StudentDashboard() {
             </Button>
 
             {showMessages && (
-              <div className="absolute top-12 right-20 w-80 bg-white border border-[#EAEAEA] rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 flex flex-col">
+              <div className="absolute top-12 right-0 sm:right-20 w-[calc(100vw-3rem)] sm:w-80 bg-white border border-[#EAEAEA] rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 flex flex-col">
                 <div className="p-3 border-b border-[#EAEAEA] flex items-center justify-between bg-[#F8F9FA]">
                   <h3 className="text-xs font-bold text-[#002D62] font-serif">Direct Messages</h3>
                   {unreadMessagesCount > 0 && (
@@ -1484,7 +1567,7 @@ export default function StudentDashboard() {
             </Button>
 
             {showNotifications && (
-              <div className="absolute top-12 right-12 w-80 bg-white border border-[#EAEAEA] rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
+              <div className="absolute top-12 right-0 sm:right-12 w-[calc(100vw-3rem)] sm:w-80 bg-white border border-[#EAEAEA] rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
                 <div className="p-3 border-b border-[#EAEAEA] flex items-center justify-between bg-[#F8F9FA]">
                   <div className="flex items-center gap-2">
                     <h3 className="text-xs font-bold text-[#002D62] font-serif">Notifications</h3>
@@ -1550,820 +1633,71 @@ export default function StudentDashboard() {
             <ForensicSkeletonLoader />
           ) : (
             <>
-              {/* SECTION 0: STUDENT OVERVIEW DASHBOARD */}
+              {/* SECTION 0: STUDENT OVERVIEW DASHBOARD (100% Dynamic NEO-LMS x FSUU Navy Style) */}
               {navSection === "overview" && (
-                <div className="space-y-6">
-                  {/* Welcome Hero Card (Executive University Student Banner) */}
-                  <div className="p-6 rounded-2xl bg-gradient-to-r from-[#002D62] via-[#001F44] to-[#002D62] text-white flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-sm relative overflow-hidden">
-                    <div className="absolute right-0 top-0 w-80 h-full bg-[#C5A059]/10 skew-x-12 pointer-events-none" />
-
-                    <div className="space-y-2 relative z-10 max-w-2xl">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-[#DFCA95] text-[11px] font-mono border border-white/10">
-                          <GraduationCap className="h-3 w-3 text-[#C5A059]" />
-                          <span>FSUU College of Criminal Justice Education</span>
-                        </div>
-                      </div>
-                      <h1 className="text-2xl sm:text-3xl font-bold font-serif tracking-tight">
-                        Welcome back, {userProfile.name ? String(userProfile.name).replace(/^(Cad\.|Cadet)\s+/i, '') : "Student"}!
-                      </h1>
-                      <p className="text-xs text-slate-200 leading-relaxed">
-                        Cybercrime Investigation &amp; Digital Forensics (CDI 409). Master Linux memory artifact recovery, volatile packet carving, and statutory compliance under <strong className="text-amber-300 font-semibold">Republic Act 10175 (Cybercrime Prevention Act)</strong> and <strong className="text-amber-300 font-semibold">Republic Act 10173 (Data Privacy Act)</strong>.
-                      </p>
-
-                      {/* Professional Student Academic Strip */}
-                      <div className="pt-2 flex flex-wrap items-center gap-2.5 text-[11px] font-mono text-slate-300">
-                        <div className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1 rounded-lg border border-white/10">
-                          <Shield className="h-3 w-3 text-[#C5A059]" />
-                          <span>ID: <strong className="text-white">{userProfile.id || "22100001903"}</strong></span>
-                        </div>
-                        <div className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1 rounded-lg border border-white/10">
-                          <BookOpen className="h-3 w-3 text-[#C5A059]" />
-                          <span>{userProfile.program || "Bachelor of Science in Criminology"}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1 rounded-lg border border-white/10">
-                          <UserCheck className="h-3 w-3 text-[#C5A059]" />
-                          <span>{userProfile.yearLevel || "4th Year"} • {userProfile.section || "Section Alpha"}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row md:flex-col lg:flex-row items-stretch sm:items-center gap-2.5 shrink-0 relative z-10 w-full sm:w-auto">
-                      <Button
-                        onClick={() => setNavSection("intro-course")}
-                        className="bg-[#C5A059] hover:bg-[#b08d48] text-[#001F44] font-bold text-xs h-10 px-5 rounded-xl shadow-xs gap-2 cursor-pointer transition-all hover:scale-[1.02]"
-                      >
-                        <BookOpen className="h-4 w-4" />
-                        <span>Resume Lessons</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        onClick={() => setNavSection("forensic-sandbox")}
-                        className="bg-white/15 hover:bg-white/25 text-white font-bold text-xs h-10 px-4 rounded-xl shadow-xs gap-2 cursor-pointer border border-white/20 transition-all hover:scale-[1.02]"
-                      >
-                        <Terminal className="h-4 w-4 text-[#DFCA95]" />
-                        <span>Open Kali Terminal</span>
-                      </Button>
-                    </div>
-                  </div>
-
-                  {/* 4 Clean Metric Counter Cards */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
-                    <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl space-y-1.5 shadow-xs hover:border-[#002D62]/40 transition-colors">
-                      <div className="flex items-center justify-between text-[#777]">
-                        <span className="text-[11px] font-semibold text-slate-500">Curriculum Progress</span>
-                        <BookOpen className="h-4 w-4 text-[#002D62]" />
-                      </div>
-                      <div className="text-xl font-bold text-[#002D62] font-mono">
-                        {completedCount} / 8 <span className="text-xs font-normal text-[#888]">Units</span>
-                      </div>
-                      <Progress value={progressPercent} className="h-1.5 bg-slate-100" />
-                      <div className="text-[10px] text-slate-600 font-mono font-medium">{progressPercent}% Units Verified</div>
-                    </Card>
-
-                    <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl space-y-1.5 shadow-xs hover:border-[#002D62]/40 transition-colors">
-                      <div className="flex items-center justify-between text-[#777]">
-                        <span className="text-[11px] font-semibold text-slate-500">Forensic Experience</span>
-                        <Flame className="h-4 w-4 text-amber-500" />
-                      </div>
-                      <div className="text-xl font-bold text-[#002D62] font-mono">
-                        {totalStudentPoints} <span className="text-xs font-normal text-[#888]">XP</span>
-                      </div>
-                      <div className="text-[10px] text-amber-700 font-semibold flex items-center gap-1">
-                        <Award className="h-3 w-3 text-amber-600" />
-                        <span>{totalStudentPoints >= 600 ? "Senior Investigator" : totalStudentPoints >= 300 ? "Field Investigator" : "Student Examiner"}</span>
-                      </div>
-                    </Card>
-
-                    <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl space-y-1.5 shadow-xs hover:border-[#002D62]/40 transition-colors">
-                      <div className="flex items-center justify-between text-[#777]">
-                        <span className="text-[11px] font-semibold text-slate-500">Competency Badges</span>
-                        <Medal className="h-4 w-4 text-[#C5A059]" />
-                      </div>
-                      <div className="text-xl font-bold text-[#002D62] font-mono">
-                        {unlockedBadgesCount} / 5 <span className="text-xs font-normal text-[#888]">Unlocked</span>
-                      </div>
-                      <div className="text-[10px] text-slate-600 font-medium">
-                        {5 - unlockedBadgesCount > 0 ? `${5 - unlockedBadgesCount} badge${5 - unlockedBadgesCount > 1 ? "s" : ""} to next rank` : "All Specialized Badges Unlocked"}
-                      </div>
-                    </Card>
-
-                    <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl space-y-1.5 shadow-xs hover:border-[#002D62]/40 transition-colors">
-                      <div className="flex items-center justify-between text-[#777]">
-                        <span className="text-[11px] font-semibold text-slate-500">Enrollment Status</span>
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      </div>
-                      <div className="text-xl font-bold text-emerald-700 font-mono">
-                        Active Enrollee
-                      </div>
-                      <div className="text-[10px] font-semibold text-slate-600 flex items-center gap-1">
-                        <GraduationCap className="h-3 w-3 text-[#002D62]" />
-                        <span>FSUU CCJE • Regular</span>
-                      </div>
-                    </Card>
-                  </div>
-
-                  {/* High-Value Academic & Practicum Hub (6 Clean Cards) */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h2 className="text-sm font-bold text-[#002D62] font-serif uppercase tracking-wider flex items-center gap-2">
-                        <LayoutDashboard className="h-4 w-4 text-[#C5A059]" />
-                        <span>Academic &amp; Forensic Practicum Modules</span>
-                      </h2>
-                      <span className="text-xs text-slate-500 font-mono">CHED CMO Compliant • OBE System</span>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {/* Hub 1: Forensic Lessons */}
-                      <div className="p-4 bg-white border border-[#E5E5E5] hover:border-[#002D62] rounded-xl shadow-xs transition-all flex flex-col justify-between space-y-3 group">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="h-9 w-9 rounded-lg bg-[#002D62]/10 text-[#002D62] flex items-center justify-center group-hover:bg-[#002D62] group-hover:text-white transition-colors">
-                              <BookOpen className="h-4 w-4" />
-                            </div>
-                            <Badge variant="outline" className="text-[10px] border-slate-200 text-[#002D62] font-mono">
-                              8 Units • CDI 409
-                            </Badge>
-                          </div>
-                          <h3 className="text-sm font-bold text-[#002D62] font-serif">Forensic Lessons &amp; Syllabus</h3>
-                          <p className="text-xs text-[#666] leading-relaxed">
-                            Video lectures, statutory readings under RA 10175 and RA 10173, and interactive chapter assessments.
-                          </p>
-                        </div>
-                        <Button
-                          onClick={() => setNavSection("intro-course")}
-                          variant="outline"
-                          className="w-full text-xs h-8.5 border-[#002D62]/30 text-[#002D62] hover:bg-[#002D62] hover:text-white font-semibold rounded-lg transition-colors flex items-center justify-between cursor-pointer"
-                        >
-                          <span>Open Lessons &amp; Syllabus</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-
-                      {/* Hub 2: Forensic Terminal */}
-                      <div className="p-4 bg-white border border-[#E5E5E5] hover:border-[#002D62] rounded-xl shadow-xs transition-all flex flex-col justify-between space-y-3 group">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="h-9 w-9 rounded-lg bg-[#002D62]/10 text-[#002D62] flex items-center justify-center group-hover:bg-[#002D62] group-hover:text-white transition-colors">
-                              <Terminal className="h-4 w-4" />
-                            </div>
-                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] font-mono">
-                              Live SIFT Range
-                            </Badge>
-                          </div>
-                          <h3 className="text-sm font-bold text-[#002D62] font-serif">Kali Forensic Terminal</h3>
-                          <p className="text-xs text-[#666] leading-relaxed">
-                            Simulated Linux CLI with Volatility 3, Autopsy, tshark, and real-time evidence dockets CF-01 to CF-03.
-                          </p>
-                        </div>
-                        <Button
-                          onClick={() => setNavSection("forensic-sandbox")}
-                          variant="outline"
-                          className="w-full text-xs h-8.5 border-[#002D62]/30 text-[#002D62] hover:bg-[#002D62] hover:text-white font-semibold rounded-lg transition-colors flex items-center justify-between cursor-pointer"
-                        >
-                          <span>Launch Forensic Terminal</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-
-                      {/* Hub 3: SANS DFIR Research Vault */}
-                      <div className="p-4 bg-white border border-[#E5E5E5] hover:border-[#002D62] rounded-xl shadow-xs transition-all flex flex-col justify-between space-y-3 group">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="h-9 w-9 rounded-lg bg-[#002D62]/10 text-[#002D62] flex items-center justify-center group-hover:bg-[#002D62] group-hover:text-white transition-colors">
-                              <BookMarked className="h-4 w-4" />
-                            </div>
-                            <Badge className="bg-[#C5A059]/15 text-[#002D62] border-[#C5A059]/30 text-[10px] font-mono">
-                              Canonical DFIR
-                            </Badge>
-                          </div>
-                          <h3 className="text-sm font-bold text-[#002D62] font-serif">SANS DFIR Research Vault</h3>
-                          <p className="text-xs text-[#666] leading-relaxed">
-                            Peer-reviewed SANS Institute forensic posters, memory cheat sheets, and digital acquisition whitepapers.
-                          </p>
-                        </div>
-                        <Button
-                          onClick={() => setNavSection("sans-vault")}
-                          variant="outline"
-                          className="w-full text-xs h-8.5 border-[#002D62]/30 text-[#002D62] hover:bg-[#002D62] hover:text-white font-semibold rounded-lg transition-colors flex items-center justify-between cursor-pointer"
-                        >
-                          <span>Explore DFIR Vault</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-
-                      {/* Hub 4: Student Identity & Settings */}
-                      <div className="p-4 bg-white border border-[#E5E5E5] hover:border-[#002D62] rounded-xl shadow-xs transition-all flex flex-col justify-between space-y-3 group">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="h-9 w-9 rounded-lg bg-[#002D62]/10 text-[#002D62] flex items-center justify-center group-hover:bg-[#002D62] group-hover:text-white transition-colors">
-                              <UserCheck className="h-4 w-4" />
-                            </div>
-                            <Badge variant="outline" className="text-[10px] border-slate-200 text-[#002D62] font-mono">
-                              Account Security
-                            </Badge>
-                          </div>
-                          <h3 className="text-sm font-bold text-[#002D62] font-serif">Profile &amp; Settings</h3>
-                          <p className="text-xs text-[#666] leading-relaxed">
-                            Configure institutional credentials, section enrollment, and update account authentication password.
-                          </p>
-                        </div>
-                        <Button
-                          onClick={() => setNavSection("profile-settings")}
-                          variant="outline"
-                          className="w-full text-xs h-8.5 border-[#002D62]/30 text-[#002D62] hover:bg-[#002D62] hover:text-white font-semibold rounded-lg transition-colors flex items-center justify-between cursor-pointer"
-                        >
-                          <span>Manage Profile</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-
-                      {/* Hub 5: Competency Badges & XP */}
-                      <div className="p-4 bg-white border border-[#E5E5E5] hover:border-[#002D62] rounded-xl shadow-xs transition-all flex flex-col justify-between space-y-3 group">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="h-9 w-9 rounded-lg bg-[#002D62]/10 text-[#002D62] flex items-center justify-center group-hover:bg-[#002D62] group-hover:text-white transition-colors">
-                              <Award className="h-4 w-4" />
-                            </div>
-                            <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-mono">
-                              Mastery Badges
-                            </Badge>
-                          </div>
-                          <h3 className="text-sm font-bold text-[#002D62] font-serif">Competency Badges</h3>
-                          <p className="text-xs text-[#666] leading-relaxed">
-                            Review earned digital evidence badges, laboratory achievement points (XP), and verified forensics mastery.
-                          </p>
-                        </div>
-                        <Button
-                          onClick={() => setNavSection("badges")}
-                          variant="outline"
-                          className="w-full text-xs h-8.5 border-[#002D62]/30 text-[#002D62] hover:bg-[#002D62] hover:text-white font-semibold rounded-lg transition-colors flex items-center justify-between cursor-pointer"
-                        >
-                          <span>View Badges &amp; XP</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-
-                      {/* Hub 6: Direct Faculty Messaging & Advisory */}
-                      <div className="p-4 bg-white border border-[#E5E5E5] hover:border-[#002D62] rounded-xl shadow-xs transition-all flex flex-col justify-between space-y-3 group">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="h-9 w-9 rounded-lg bg-[#002D62]/10 text-[#002D62] flex items-center justify-center group-hover:bg-[#002D62] group-hover:text-white transition-colors">
-                              <MessageSquare className="h-4 w-4" />
-                            </div>
-                            <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-[10px] font-mono">
-                              Direct Advisory
-                            </Badge>
-                          </div>
-                          <h3 className="text-sm font-bold text-[#002D62] font-serif">Faculty Inquiries &amp; Messages</h3>
-                          <p className="text-xs text-[#666] leading-relaxed">
-                            Communicate directly with your CDI 409 instructor, submit forensic clarification requests, and check broadcasts.
-                          </p>
-                        </div>
-                        <Button
-                          onClick={() => router.push("/dashboard/student/messages")}
-                          variant="outline"
-                          className="w-full text-xs h-8.5 border-[#002D62]/30 text-[#002D62] hover:bg-[#002D62] hover:text-white font-semibold rounded-lg transition-colors flex items-center justify-between cursor-pointer"
-                        >
-                          <span>Open Messages</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Investigation Dockets & Milestone Tracker */}
-                  <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                      <div>
-                        <h3 className="text-sm font-bold text-[#002D62] font-serif flex items-center gap-2">
-                          <Terminal className="h-4 w-4 text-[#C5A059]" />
-                          <span>Active Forensic Investigation Dockets</span>
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                          Interactive hands-on cases mapped to Philippine statutory provisions.
-                        </p>
-                      </div>
-                      <Badge className="bg-[#002D62] text-[#DFCA95] text-[10px] font-mono px-2.5 py-1 self-start sm:self-auto">
-                        3 Practicum Missions
-                      </Badge>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                      <div className="p-3.5 rounded-xl border border-slate-200 hover:border-[#002D62] transition-all bg-[#F8F9FA] space-y-2 flex flex-col justify-between">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-mono font-bold text-[#002D62] bg-[#002D62]/10 px-2 py-0.5 rounded">CF-01</span>
-                            <span className="text-[10px] font-mono text-emerald-700 font-semibold">+350 XP</span>
-                          </div>
-                          <div className="text-xs font-bold text-[#002D62] font-serif">Operation Nightfall</div>
-                          <div className="text-[11px] text-slate-600 leading-snug">
-                            Volatile RAM memory triage, malicious inject carving, and RA 10175 Sec. 4(a)(1) illegal access analysis.
-                          </div>
-                        </div>
-                        <Button
-                          onClick={() => setNavSection("forensic-sandbox")}
-                          size="sm"
-                          className="w-full text-xs h-8 bg-[#002D62] hover:bg-[#001F44] text-[#DFCA95] font-semibold rounded-lg mt-2 cursor-pointer"
-                        >
-                          Simulate Docket CF-01 &rarr;
-                        </Button>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl border border-slate-200 hover:border-[#002D62] transition-all bg-[#F8F9FA] space-y-2 flex flex-col justify-between">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-mono font-bold text-[#002D62] bg-[#002D62]/10 px-2 py-0.5 rounded">CF-02</span>
-                            <span className="text-[10px] font-mono text-emerald-700 font-semibold">+400 XP</span>
-                          </div>
-                          <div className="text-xs font-bold text-[#002D62] font-serif">Operation DeepPacket</div>
-                          <div className="text-[11px] text-slate-600 leading-snug">
-                            Network PCAP stream dissection, exfiltration beacon detection, and RA 10175 Sec. 4(a)(2) interception.
-                          </div>
-                        </div>
-                        <Button
-                          onClick={() => setNavSection("forensic-sandbox")}
-                          size="sm"
-                          className="w-full text-xs h-8 bg-[#002D62] hover:bg-[#001F44] text-[#DFCA95] font-semibold rounded-lg mt-2 cursor-pointer"
-                        >
-                          Simulate Docket CF-02 &rarr;
-                        </Button>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl border border-slate-200 hover:border-[#002D62] transition-all bg-[#F8F9FA] space-y-2 flex flex-col justify-between">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-mono font-bold text-[#002D62] bg-[#002D62]/10 px-2 py-0.5 rounded">CF-03</span>
-                            <span className="text-[10px] font-mono text-emerald-700 font-semibold">+450 XP</span>
-                          </div>
-                          <div className="text-xs font-bold text-[#002D62] font-serif">Operation DataVault</div>
-                          <div className="text-[11px] text-slate-600 leading-snug">
-                            Database dump analysis, citizen SSS/TIN record carving, and RA 10173 Sec. 25 &amp; 29 privacy breach triage.
-                          </div>
-                        </div>
-                        <Button
-                          onClick={() => setNavSection("forensic-sandbox")}
-                          size="sm"
-                          className="w-full text-xs h-8 bg-[#002D62] hover:bg-[#001F44] text-[#DFCA95] font-semibold rounded-lg mt-2 cursor-pointer"
-                        >
-                          Simulate Docket CF-03 &rarr;
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <StudentOverviewDashboard
+                  userProfile={userProfile}
+                  dynamicCourseData={dynamicCourseData}
+                  allLessonAttempts={allLessonAttempts}
+                  refreshTick={lessonAssessmentTick}
+                  userId={studentAssessmentUserId}
+                  totalStudentPoints={totalStudentPoints}
+                  unlockedBadgesCount={unlockedBadgesCount}
+                  unreadMessagesCount={unreadMessagesCount}
+                  resolveLessonRef={resolveLessonRef}
+                  onNavigate={(section) => setNavSection(section)}
+                  onOpenMessages={() => router.push("/dashboard/student/messages")}
+                />
               )}
 
 
 
-              {/* SECTION 1.5: INTRO TO CYBERSECURITY (COURSERA CLONE) */}
+              {/* SECTION 1.5: REDESIGNED CDI 409 LESSON STUDIO (CLEAN LMS INSTRUCTIONS & METADATA STYLE) */}
               {navSection === "intro-course" && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-
-                  {/* Left Column: Video Player & Tabs */}
-                  <div className="lg:col-span-8 space-y-4">
-                    {/* Video Player or Placeholder */}
-                    {(() => {
-                      const currentVideo = getIntroVideoById(introCourseActiveVideo, dynamicCourseData);
-
-                      if (currentVideo?.is_locked) {
-                        return (
-                          <div className="w-full aspect-video bg-black rounded-xl overflow-hidden relative flex flex-col items-center justify-center shadow-md border border-slate-800">
-                            <Lock className="h-12 w-12 text-[#C5A059] mb-4 opacity-80" />
-                            <h3 className="text-white font-serif text-lg font-bold">Lesson Locked</h3>
-                            <p className="text-slate-400 text-sm mt-1">This lesson is currently locked.</p>
-                          </div>
-                        );
-                      }
-
-                      const hasVideoUrl = currentVideo?.video_url && currentVideo.video_url.trim() !== "";
-
-                      if (hasVideoUrl) {
-                        let embedUrl = currentVideo.video_url;
-                        // Auto-convert standard YouTube URLs to embed URLs
-                        if (embedUrl.includes("youtube.com/watch?v=")) {
-                          embedUrl = embedUrl.replace("watch?v=", "embed/");
-                          // Remove any extra parameters like &t=
-                          embedUrl = embedUrl.split("&")[0];
-                        } else if (embedUrl.includes("youtu.be/")) {
-                          embedUrl = embedUrl.replace("youtu.be/", "youtube.com/embed/");
-                          embedUrl = embedUrl.split("?")[0];
-                        }
-
-                        return (
-                          <div className="w-full aspect-video bg-black rounded-xl overflow-hidden relative shadow-md border border-slate-800">
-                            <iframe
-                              src={embedUrl}
-                              className="w-full h-full"
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                              allowFullScreen
-                            ></iframe>
-                          </div>
-                        );
-                      }
-
-                      // Official lecture & curriculum reading view when video is not attached
-                      return (
-                        <div className="w-full p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-[#002D62] via-[#001F44] to-[#001835] text-white shadow-md border border-slate-800 relative overflow-hidden flex flex-col justify-between min-h-[190px]">
-                          <div className="absolute right-0 top-0 w-72 h-full bg-[#C5A059]/10 skew-x-12 pointer-events-none" />
-                          <div className="space-y-2 relative z-10">
-                            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[#DFCA95] text-[11px] font-mono">
-                              <BookOpen className="h-3.5 w-3.5 text-[#C5A059]" />
-                              <span>Curriculum Reading &amp; Statutory Takeaways</span>
-                            </div>
-                            <h3 className="text-xl sm:text-2xl font-bold font-serif text-white tracking-tight">
-                              {currentVideo?.title || "Digital Forensics & Cybercrime Investigation"}
-                            </h3>
-                            <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
-                              This unit focuses on statutory provisions, procedural evidence rules, and canonical SANS DFIR whitepapers. Review the lecture takeaways, reading material, and downloads below.
-                            </p>
-                          </div>
-                          <div className="pt-4 flex flex-wrap items-center gap-3 relative z-10 text-[11px] font-mono text-slate-300">
-                            <span className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1 rounded-lg border border-white/10">
-                              <GraduationCap className="h-3.5 w-3.5 text-[#C5A059]" />
-                              <span>CHED CDI 409 Curriculum</span>
-                            </span>
-                            <span className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1 rounded-lg border border-white/10">
-                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                              <span>Lecture Materials Active</span>
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Video Details & Tabs */}
-                    <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl shadow-xs">
-                      <Tabs value={introCourseActiveTab} onValueChange={setIntroCourseActiveTab} className="w-full">
-                        <TabsList className="grid grid-cols-4 bg-transparent border-b border-[#EAEAEA] p-0 h-10 w-full mb-4 rounded-none">
-                          <TabsTrigger value="overview" className="text-xs font-semibold data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-[#002D62] data-[state=active]:text-[#002D62] rounded-none shadow-none h-full data-[state=active]:shadow-none transition-none">
-                            Overview
-                          </TabsTrigger>
-                          <TabsTrigger value="notes" className="text-xs font-semibold data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-[#002D62] data-[state=active]:text-[#002D62] rounded-none shadow-none h-full data-[state=active]:shadow-none transition-none">
-                            Key Notes
-                          </TabsTrigger>
-                          <TabsTrigger value="reading" className="text-xs font-semibold data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-[#002D62] data-[state=active]:text-[#002D62] rounded-none shadow-none h-full data-[state=active]:shadow-none transition-none">
-                            Reading Material
-                          </TabsTrigger>
-                          <TabsTrigger value="downloads" className="text-xs font-semibold data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-[#002D62] data-[state=active]:text-[#002D62] rounded-none shadow-none h-full data-[state=active]:shadow-none transition-none">
-                            Downloads
-                          </TabsTrigger>
-                        </TabsList>
-
-                        <TabsContent value="overview" className="mt-0">
-                          <div className="space-y-2 p-4 bg-white rounded-xl border border-[#EAEAEA]">
-                            {(() => {
-                              const video = getIntroVideoById(introCourseActiveVideo, dynamicCourseData);
-                              if (!video) {
-                                return <div className="text-sm text-slate-500 py-2">Select a lesson to view its overview.</div>;
-                              }
-                              return (
-                                <>
-                                  <h2 className="text-lg font-bold text-[#002D62] font-serif">
-                                    {video.title}
-                                  </h2>
-                                  <p className="text-xs text-[#555] leading-relaxed mt-2">
-                                    {video.description || "No description provided for this lesson."}
-                                  </p>
-                                </>
-                              );
-                            })()}
-                          </div>
-                        </TabsContent>
-
-                        <TabsContent value="notes" className="mt-0">
-                          <div className="p-4 bg-[#F8F9FA] rounded-xl border border-[#EAEAEA]">
-                            <h3 className="text-xs font-bold text-[#002D62] mb-3 uppercase font-mono">Lecture Takeaways</h3>
-                            {(() => {
-                              const video = getIntroVideoById(introCourseActiveVideo, dynamicCourseData);
-                              if (!video || !video.notes) {
-                                return <div className="text-xs text-slate-500 italic">No notes provided for this lesson.</div>;
-                              }
-                              return (
-                                <div className="text-xs text-[#444] leading-loose whitespace-pre-line font-sans">
-                                  {video.notes}
-                                </div>
-                              );
-                            })()}
-                          </div>
-                        </TabsContent>
-
-                        <TabsContent value="reading" className="mt-0">
-                          <div className="p-4 bg-white border border-[#EAEAEA] rounded-xl space-y-4 max-h-[550px] overflow-y-auto">
-                            {(() => {
-                              const video = getIntroVideoById(introCourseActiveVideo, dynamicCourseData);
-                              const lessonRef = resolveLessonRef(video);
-                              const sansResources = getSansResourcesForLesson(lessonRef);
-                              const whitepapers = sansResources.filter(r => r.type === "Whitepaper");
-
-                              return (
-                                <div className="space-y-4">
-                                  {/* Instructor Reading Content (if any) */}
-                                  {video?.reading_content && video.reading_content.trim() !== "" && (
-                                    <div className="p-4 bg-[#F8F9FA] rounded-xl border border-[#EAEAEA] space-y-2">
-                                      <div className="flex items-center gap-2 text-xs font-bold text-[#002D62] font-mono uppercase">
-                                        <FileText className="h-3.5 w-3.5 text-[#C5A059]" /> Instructor Lecture Notes
-                                      </div>
-                                      <div className="text-xs text-[#444] leading-relaxed whitespace-pre-line font-sans">
-                                        {video.reading_content}
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {/* Official SANS Institute Whitepapers Header */}
-                                  <div className="p-3.5 bg-gradient-to-r from-[#002D62]/5 via-[#002D62]/10 to-transparent rounded-xl border border-[#002D62]/15 flex items-center justify-between">
-                                    <div className="flex items-center gap-2.5">
-                                      <div className="h-7 px-2 bg-[#002D62] text-[#C5A059] text-[10px] font-mono font-bold rounded flex items-center shrink-0">
-                                        SANS
-                                      </div>
-                                      <div>
-                                        <div className="text-xs font-bold text-[#002D62] font-serif">
-                                          Official SANS Institute DFIR Whitepapers
-                                        </div>
-                                        <div className="text-[10px] text-[#666]">
-                                          Peer-reviewed digital forensics research referenced for this module
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => setNavSection("sans-vault")}
-                                      className="text-[11px] text-[#002D62] hover:text-[#001F44] font-semibold h-7 px-2"
-                                    >
-                                      View Vault &rarr;
-                                    </Button>
-                                  </div>
-
-                                  {/* Whitepaper Cards List */}
-                                  {whitepapers.length === 0 ? (
-                                    <div className="p-4 text-center text-xs text-slate-500 italic bg-[#FAFAFA] rounded-xl border border-[#EAEAEA]">
-                                      No specific SANS whitepapers assigned to this unit. Browse the{" "}
-                                      <button onClick={() => setNavSection("sans-vault")} className="text-[#002D62] underline font-semibold">
-                                        SANS Vault
-                                      </button>{" "}
-                                      for related papers.
-                                    </div>
-                                  ) : (
-                                    <div className="space-y-3">
-                                      {whitepapers.map((paper) => (
-                                        <div
-                                          key={paper.id}
-                                          className="p-3.5 bg-white rounded-xl border border-[#E5E7EB] hover:border-[#002D62] hover:shadow-xs transition-all space-y-2 group"
-                                        >
-                                          <div className="flex items-start justify-between gap-3">
-                                            <div className="space-y-1 min-w-0">
-                                              <div className="flex items-center gap-2 flex-wrap">
-                                                <Badge className="bg-[#002D62] text-white text-[9px] font-mono">
-                                                  SANS Whitepaper
-                                                </Badge>
-                                                <Badge variant="outline" className="text-[9px] font-mono border-slate-300 text-slate-600">
-                                                  {paper.category}
-                                                </Badge>
-                                                <span className="text-[10px] text-slate-500 font-mono">
-                                                  {paper.estReadTime}
-                                                </span>
-                                              </div>
-                                              <h4 className="text-xs font-bold text-[#002D62] font-serif group-hover:text-[#001F44] leading-snug">
-                                                {paper.title}
-                                              </h4>
-                                              <div className="text-[10px] text-slate-500 font-mono">
-                                                Author: {paper.author}
-                                              </div>
-                                            </div>
-
-                                            <a
-                                              href={paper.url}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="shrink-0 px-2.5 py-1.5 bg-[#F8F9FA] hover:bg-[#002D62] text-[#002D62] hover:text-[#C5A059] border border-[#E2E8F0] hover:border-[#002D62] rounded-lg text-[10px] font-bold flex items-center gap-1 transition-colors"
-                                            >
-                                              <span>Read on SANS.org</span>
-                                              <ExternalLink className="h-3 w-3" />
-                                            </a>
-                                          </div>
-
-                                          <p className="text-[11px] text-[#555] leading-relaxed">
-                                            {paper.summary}
-                                          </p>
-
-                                          <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                                            {paper.topics.map((t, idx) => (
-                                              <span
-                                                key={idx}
-                                                className="text-[9px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-mono"
-                                              >
-                                                #{t}
-                                              </span>
-                                            ))}
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                          </div>
-                        </TabsContent>
-
-                        <TabsContent value="downloads" className="mt-0">
-                          <div className="p-4 bg-white border border-[#EAEAEA] rounded-xl space-y-4 max-h-[550px] overflow-y-auto">
-                            {(() => {
-                              const video = getIntroVideoById(introCourseActiveVideo, dynamicCourseData);
-                              const lessonRef = resolveLessonRef(video);
-                              const sansResources = getSansResourcesForLesson(lessonRef);
-                              const cheatSheets = sansResources.filter(r => r.type === "Cheat Sheet" || r.type === "DFIR Poster");
-
-                              return (
-                                <div className="space-y-4">
-                                  {/* Instructor Attachment File (if any) */}
-                                  {video?.download_url && video.download_url.trim() !== "" && (
-                                    <a
-                                      href={video.download_url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="p-3 bg-white border border-[#EAEAEA] rounded-lg flex items-center justify-between hover:border-[#002D62] transition-colors cursor-pointer block"
-                                    >
-                                      <div className="flex items-center gap-3">
-                                        <div className="h-8 w-8 bg-blue-50 text-blue-600 rounded flex items-center justify-center">
-                                          <FileText className="h-4 w-4" />
-                                        </div>
-                                        <div>
-                                          <div className="text-xs font-bold text-[#1E293B]">Lesson Attachment</div>
-                                          <div className="text-[10px] text-[#777]">
-                                            {video.download_type || "Downloadable"} Document
-                                          </div>
-                                        </div>
-                                      </div>
-                                      <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-[#002D62]">
-                                        <Download className="h-4 w-4" />
-                                      </Button>
-                                    </a>
-                                  )}
-
-                                  {/* SANS DFIR Posters & Cheat Sheets Header */}
-                                  <div className="p-3.5 bg-gradient-to-r from-[#C5A059]/10 via-[#C5A059]/5 to-transparent rounded-xl border border-[#C5A059]/30 flex items-center justify-between">
-                                    <div className="flex items-center gap-2.5">
-                                      <div className="h-7 px-2 bg-[#002D62] text-[#C5A059] text-[10px] font-mono font-bold rounded flex items-center shrink-0">
-                                        DFIR
-                                      </div>
-                                      <div>
-                                        <div className="text-xs font-bold text-[#002D62] font-serif">
-                                          SANS DFIR Field Posters & Cheat Sheets
-                                        </div>
-                                        <div className="text-[10px] text-[#666]">
-                                          Essential command line references & forensic evidence cheat sheets
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => setNavSection("sans-vault")}
-                                      className="text-[11px] text-[#002D62] hover:text-[#001F44] font-semibold h-7 px-2"
-                                    >
-                                      All Sheets &rarr;
-                                    </Button>
-                                  </div>
-
-                                  {/* Cheat Sheets List */}
-                                  {cheatSheets.length === 0 ? (
-                                    <div className="p-4 text-center text-xs text-slate-500 italic bg-[#FAFAFA] rounded-xl border border-[#EAEAEA]">
-                                      No unit-specific cheat sheets found. Explore the{" "}
-                                      <button onClick={() => setNavSection("sans-vault")} className="text-[#002D62] underline font-semibold">
-                                        full SANS Vault
-                                      </button>{" "}
-                                      for all forensic cheat sheets.
-                                    </div>
-                                  ) : (
-                                    <div className="space-y-3">
-                                      {cheatSheets.map((sheet) => (
-                                        <div
-                                          key={sheet.id}
-                                          className="p-3.5 bg-white rounded-xl border border-[#E5E7EB] hover:border-[#C5A059] hover:shadow-xs transition-all space-y-2 group"
-                                        >
-                                          <div className="flex items-start justify-between gap-3">
-                                            <div className="space-y-1 min-w-0">
-                                              <div className="flex items-center gap-2 flex-wrap">
-                                                <Badge
-                                                  className={
-                                                    sheet.type === "DFIR Poster"
-                                                      ? "bg-purple-700 text-white text-[9px] font-mono"
-                                                      : "bg-amber-600 text-white text-[9px] font-mono"
-                                                  }
-                                                >
-                                                  {sheet.type}
-                                                </Badge>
-                                                <Badge variant="outline" className="text-[9px] font-mono border-slate-300 text-slate-600">
-                                                  {sheet.category}
-                                                </Badge>
-                                                <span className="text-[10px] text-amber-700 font-mono font-semibold">
-                                                  Quick Reference
-                                                </span>
-                                              </div>
-                                              <h4 className="text-xs font-bold text-[#002D62] font-serif group-hover:text-[#001F44] leading-snug">
-                                                {sheet.title}
-                                              </h4>
-                                              <div className="text-[10px] text-slate-500 font-mono">
-                                                Source: {sheet.author}
-                                              </div>
-                                            </div>
-
-                                            <a
-                                              href={sheet.url}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="shrink-0 px-2.5 py-1.5 bg-[#C5A059]/10 hover:bg-[#C5A059] text-[#001F44] hover:text-white border border-[#C5A059]/30 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-colors"
-                                            >
-                                              <span>Open Sheet (sans.org)</span>
-                                              <ExternalLink className="h-3 w-3" />
-                                            </a>
-                                          </div>
-
-                                          <p className="text-[11px] text-[#555] leading-relaxed">
-                                            {sheet.summary}
-                                          </p>
-
-                                          <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                                            {sheet.topics.map((t, idx) => (
-                                              <span
-                                                key={idx}
-                                                className="text-[9px] bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5 rounded font-mono"
-                                              >
-                                                {t}
-                                              </span>
-                                            ))}
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                          </div>
-                        </TabsContent>
-                      </Tabs>
-                    </Card>
-                  </div>
-
-                  {/* Right Column: Course Playlist */}
-                  <div className="lg:col-span-4 space-y-4">
-                    <div className="border-b border-[#EAEAEA] pb-3">
-                      <h2 className="text-sm font-bold text-[#002D62] font-serif">Lesson Modules</h2>
-                      <p className="text-[11px] text-[#666]">Introduction to Cybersecurity Specialization</p>
-                    </div>
-
-                    <div className="space-y-4">
-                      {!dynamicCourseData.sections || dynamicCourseData.sections.length === 0 ? (
-                        <div className="p-8 text-center border border-dashed border-slate-300 rounded-xl bg-[#F8F9FA] text-slate-500">
-                          <BookOpen className="h-8 w-8 mx-auto mb-2 text-slate-300" />
-                          <p className="text-sm font-semibold">No Lessons Uploaded</p>
-                          <p className="text-xs mt-1">Lesson modules will appear here once published by the Admin.</p>
-                        </div>
-                      ) : (
-                        dynamicCourseData.sections.map((section) => (
-                          <div key={section.id} className="space-y-2">
-                            <div className="text-xs font-bold text-[#333] uppercase font-mono tracking-wider ml-1">{section.title}</div>
-                            <div className="space-y-2">
-                              {section.lessons.map((video) => {
-                                const isActive = introCourseActiveVideo === video.id;
-                                return (
-                                  <button
-                                    key={video.id}
-                                    onClick={() => !video.is_locked && setIntroCourseActiveVideo(video.id)}
-                                    disabled={video.is_locked}
-                                    className={`w-full text-left p-3 rounded-xl border transition-all flex gap-3 ${isActive
-                                        ? "bg-white border-[#002D62] shadow-sm ring-1 ring-[#002D62]"
-                                        : "bg-[#FAFAFA] border-[#EAEAEA] hover:border-[#CCC]"
-                                      } ${video.is_locked ? "opacity-60 cursor-not-allowed" : ""}`}
-                                  >
-                                    <div className={`h-8 w-8 shrink-0 rounded-full flex items-center justify-center ${isActive ? "bg-[#002D62] text-[#C5A059]" : "bg-white border border-[#DDD] text-[#888]"
-                                      }`}>
-                                      {video.is_locked ? <Lock className="h-4 w-4" /> : <PlayCircle className="h-4 w-4" />}
-                                    </div>
-                                    <div className="space-y-1 flex-1">
-                                      <div className={`text-xs font-bold font-serif leading-tight ${isActive ? "text-[#002D62]" : "text-[#333]"}`}>
-                                        {video.title}
-                                      </div>
-                                      <div className="text-[10px] font-mono text-[#666] flex items-center justify-between uppercase w-full">
-                                        <span className="flex items-center gap-1.5"><Clock className="h-3 w-3" /> {video.type}</span>
-                                        {video.is_locked && <span className="text-red-500 font-bold">LOCKED</span>}
-                                      </div>
-                                    </div>
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                </div>
+                <StudentLessonStudio
+                  dynamicCourseData={dynamicCourseData}
+                  activeVideoId={introCourseActiveVideo}
+                  onSelectVideo={setIntroCourseActiveVideo}
+                  activeTab={introCourseActiveTab}
+                  onSelectTab={setIntroCourseActiveTab}
+                  fallbackUnit={fallbackAssessmentUnit}
+                  onSelectFallbackUnit={setFallbackAssessmentUnit}
+                  allLessonAttempts={allLessonAttempts}
+                  refreshTick={lessonAssessmentTick}
+                  userId={studentAssessmentUserId}
+                  studentName={userProfile.name || "Criminology Student"}
+                  onAwardXP={handleAwardSandboxXP}
+                  resolveLessonRef={resolveLessonRef}
+                />
               )}
+
+              {/* SECTION 1.6: DEDICATED STUDENT ASSESSMENTS HUB (SIDEBAR TAB) */}
+              {navSection === "assessments" && (() => {
+                void lessonAssessmentTick;
+                const hiddenMap = getHiddenLessonsMap();
+                const assessableItems = (dynamicCourseData.sections || []).flatMap((sec) =>
+                  (sec.lessons || [])
+                    .filter((l) => !l.is_locked && !l.is_hidden && !hiddenMap[l.id])
+                    .map((les) => ({
+                      key: les.id,
+                      id: les.id,
+                      lessonRef: resolveLessonRef(les),
+                      title: les.title,
+                      sectionTitle: sec.title
+                    }))
+                );
+
+                return (
+                  <StudentAssessmentsHub
+                    assessableItems={assessableItems}
+                    allLessonAttempts={allLessonAttempts}
+                    refreshTick={lessonAssessmentTick}
+                    userId={studentAssessmentUserId}
+                    studentName={userProfile.name || "Criminology Student"}
+                    onAwardXP={handleAwardSandboxXP}
+                  />
+                );
+              })()}
 
               {/* SECTION: FORENSIC TERMINAL SANDBOX (STUDENT + MISSIONS + PLAYGROUND) */}
               {navSection === "forensic-sandbox" && (
@@ -2386,326 +1720,6 @@ export default function StudentDashboard() {
                     setTimeout(() => setPracticumNotice(null), 5000);
                   }}
                 />
-              )}
-
-              {/* SECTION 2: SANS DFIR REFERENCE VAULT */}
-              {navSection === "sans-vault" && (
-                <div className="space-y-6">
-                  {/* Header Hero Banner */}
-                  <div className="p-6 rounded-2xl bg-gradient-to-r from-[#002D62] via-[#001F44] to-[#002D62] text-white flex flex-col md:flex-row items-start md:items-center justify-between gap-5 shadow-sm relative overflow-hidden">
-                    <div className="absolute right-0 top-0 w-80 h-full bg-[#C5A059]/10 skew-x-12 pointer-events-none" />
-
-                    <div className="space-y-2 relative z-10 max-w-2xl">
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-[#C5A059] text-[11px] font-mono border border-white/10">
-                        <BookMarked className="h-3 w-3" />
-                        <span>SANS Institute (sans.org) Academic Reference Vault</span>
-                      </div>
-                      <h1 className="text-2xl font-bold font-serif tracking-tight">
-                        SANS DFIR Whitepapers & Cheat Sheets
-                      </h1>
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        Canonical Digital Forensics and Incident Response (DFIR) research papers, field acquisition guides, and memory/network analysis cheat sheets curated and mapped across all 8 curriculum units.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2.5 shrink-0 relative z-10">
-                      <a
-                        href="https://www.sans.org/posters/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/20 transition-colors"
-                      >
-                        <span>All SANS Posters</span>
-                        <ExternalLink className="h-3 w-3 text-[#C5A059]" />
-                      </a>
-                      <a
-                        href="https://www.sans.org/white-papers/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#C5A059] hover:bg-[#b08d48] text-[#001F44] text-xs font-bold transition-colors shadow-xs"
-                      >
-                        <span>SANS Reading Room</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-                  </div>
-
-                  {/* 4 Metric Counter Cards */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
-                    <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl space-y-1 shadow-xs">
-                      <div className="flex items-center justify-between text-[#777]">
-                        <span className="text-[11px] font-medium">Total Curated Resources</span>
-                        <BookOpen className="h-4 w-4 text-[#002D62]" />
-                      </div>
-                      <div className="text-xl font-bold text-[#002D62] font-mono">
-                        {SANS_RESOURCES.length} <span className="text-xs font-normal text-[#888]">Materials</span>
-                      </div>
-                      <div className="text-[10px] text-[#666] font-mono">100% Peer-Reviewed / sans.org</div>
-                    </Card>
-
-                    <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl space-y-1 shadow-xs">
-                      <div className="flex items-center justify-between text-[#777]">
-                        <span className="text-[11px] font-medium">Cheat Sheets & Posters</span>
-                        <Flame className="h-4 w-4 text-amber-500" />
-                      </div>
-                      <div className="text-xl font-bold text-amber-700 font-mono">
-                        {getSansCheatSheets().length} <span className="text-xs font-normal text-[#888]">Reference Guides</span>
-                      </div>
-                      <div className="text-[10px] text-amber-700 font-mono">High-Yield Field Commands</div>
-                    </Card>
-
-                    <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl space-y-1 shadow-xs">
-                      <div className="flex items-center justify-between text-[#777]">
-                        <span className="text-[11px] font-medium">Research Whitepapers</span>
-                        <FileText className="h-4 w-4 text-blue-600" />
-                      </div>
-                      <div className="text-xl font-bold text-blue-800 font-mono">
-                        {getSansWhitepapers().length} <span className="text-xs font-normal text-[#888]">Whitepapers</span>
-                      </div>
-                      <div className="text-[10px] text-blue-700 font-mono">In-Depth Forensic Theory</div>
-                    </Card>
-
-                    <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl space-y-1 shadow-xs">
-                      <div className="flex items-center justify-between text-[#777]">
-                        <span className="text-[11px] font-medium">Mapped Lesson Units</span>
-                        <Layers className="h-4 w-4 text-emerald-600" />
-                      </div>
-                      <div className="text-xl font-bold text-emerald-700 font-mono">
-                        8 / 8 <span className="text-xs font-normal text-[#888]">Units Covered</span>
-                      </div>
-                      <div className="text-[10px] text-emerald-700 font-mono">Prelims to Finals Examination</div>
-                    </Card>
-                  </div>
-
-                  {/* Filters & Search Control Bar */}
-                  <Card className="p-4 bg-white border-[#E5E5E5] rounded-xl space-y-4 shadow-xs">
-                    <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-                      {/* Search Input */}
-                      <div className="relative flex-1">
-                        <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input
-                          type="text"
-                          value={sansSearchQuery}
-                          onChange={(e) => setSansSearchQuery(e.target.value)}
-                          placeholder="Search by title, tool (Volatility, Wireshark, Prefetch, USB, SSD, Drone), or author..."
-                          className="w-full pl-9 pr-4 py-2 bg-[#F8F9FA] border border-[#E5E5E5] rounded-lg text-xs text-[#1E293B] placeholder-slate-400 focus:outline-none focus:border-[#002D62] transition-colors"
-                        />
-                        {sansSearchQuery && (
-                          <button
-                            onClick={() => setSansSearchQuery("")}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Type Filter Buttons */}
-                      <div className="flex items-center gap-1.5 p-1 bg-[#F4F4F5] rounded-lg shrink-0">
-                        <button
-                          onClick={() => setSansSelectedType("all")}
-                          className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${sansSelectedType === "all"
-                              ? "bg-white text-[#002D62] font-bold shadow-xs"
-                              : "text-[#666] hover:text-[#002D62]"
-                            }`}
-                        >
-                          All ({SANS_RESOURCES.length})
-                        </button>
-                        <button
-                          onClick={() => setSansSelectedType("cheatsheet")}
-                          className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${sansSelectedType === "cheatsheet"
-                              ? "bg-white text-amber-800 font-bold shadow-xs"
-                              : "text-[#666] hover:text-amber-800"
-                            }`}
-                        >
-                          Cheat Sheets ({getSansCheatSheets().length})
-                        </button>
-                        <button
-                          onClick={() => setSansSelectedType("whitepaper")}
-                          className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${sansSelectedType === "whitepaper"
-                              ? "bg-white text-blue-800 font-bold shadow-xs"
-                              : "text-[#666] hover:text-blue-800"
-                            }`}
-                        >
-                          Whitepapers ({getSansWhitepapers().length})
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Unit Filter Pills */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs border-t border-[#F0F0F0] pt-3">
-                      <span className="text-[11px] font-mono text-[#777] uppercase font-bold shrink-0 mr-1 flex items-center gap-1">
-                        <FilterIcon className="h-3 w-3" /> Unit:
-                      </span>
-                      <button
-                        onClick={() => setSansSelectedUnit("all")}
-                        className={`px-2.5 py-1 rounded-full text-[11px] shrink-0 transition-colors ${sansSelectedUnit === "all"
-                            ? "bg-[#002D62] text-white font-bold"
-                            : "bg-[#F4F4F5] text-[#555] hover:bg-[#EAEAEA]"
-                          }`}
-                      >
-                        All Units
-                      </button>
-                      {[
-                        { u: 1, label: "Unit 1: Cyberspace & IR" },
-                        { u: 2, label: "Unit 2: Hardware & Volatility" },
-                        { u: 3, label: "Unit 3: RA 10175 & Privacy" },
-                        { u: 4, label: "Unit 4: RAM & Budapest" },
-                        { u: 5, label: "Unit 5: Storage & TRIM" },
-                        { u: 6, label: "Unit 6: Windows Artifacts" },
-                        { u: 7, label: "Unit 7: Warrants & Court" },
-                        { u: 8, label: "Unit 8: Green Forensics" }
-                      ].map((item) => (
-                        <button
-                          key={item.u}
-                          onClick={() => setSansSelectedUnit(item.u)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] shrink-0 transition-colors ${sansSelectedUnit === item.u
-                              ? "bg-[#002D62] text-white font-bold"
-                              : "bg-[#F4F4F5] text-[#555] hover:bg-[#EAEAEA]"
-                            }`}
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                    </div>
-                  </Card>
-
-                  {/* Resource Cards Grid */}
-                  {(() => {
-                    const filtered = SANS_RESOURCES.filter((res) => {
-                      if (sansSelectedType === "cheatsheet" && res.type !== "Cheat Sheet" && res.type !== "DFIR Poster") return false;
-                      if (sansSelectedType === "whitepaper" && res.type !== "Whitepaper") return false;
-                      if (sansSelectedUnit !== "all" && res.unitNumber !== Number(sansSelectedUnit)) return false;
-
-                      if (sansSearchQuery.trim() !== "") {
-                        const q = sansSearchQuery.toLowerCase();
-                        const titleMatch = res.title.toLowerCase().includes(q);
-                        const authorMatch = res.author.toLowerCase().includes(q);
-                        const summaryMatch = res.summary.toLowerCase().includes(q);
-                        const categoryMatch = res.category.toLowerCase().includes(q);
-                        const topicsMatch = res.topics.some((t) => t.toLowerCase().includes(q));
-                        if (!titleMatch && !authorMatch && !summaryMatch && !categoryMatch && !topicsMatch) return false;
-                      }
-                      return true;
-                    });
-
-                    if (filtered.length === 0) {
-                      return (
-                        <div className="p-12 text-center bg-white rounded-xl border border-dashed border-[#DDD] space-y-2">
-                          <BookOpen className="h-10 w-10 text-slate-300 mx-auto" />
-                          <h3 className="text-sm font-bold text-[#002D62]">No SANS Resources Found</h3>
-                          <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                            No whitepapers or cheat sheets matched your search filter. Try clearing the search query or selecting &quot;All Units&quot;.
-                          </p>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setSansSearchQuery("");
-                              setSansSelectedType("all");
-                              setSansSelectedUnit("all");
-                            }}
-                            className="text-xs mt-2"
-                          >
-                            Reset Filters
-                          </Button>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {filtered.map((res) => {
-                          const isPoster = res.type === "DFIR Poster";
-                          const isCheatSheet = res.type === "Cheat Sheet";
-                          const isWhitepaper = res.type === "Whitepaper";
-
-                          return (
-                            <div
-                              key={res.id}
-                              className="p-4 bg-white rounded-xl border border-[#E5E7EB] hover:border-[#002D62] hover:shadow-md transition-all flex flex-col justify-between group space-y-3"
-                            >
-                              <div className="space-y-2.5">
-                                {/* Card Top: Badges & Unit */}
-                                <div className="flex items-center justify-between gap-2">
-                                  <Badge
-                                    className={
-                                      isPoster
-                                        ? "bg-purple-700 text-white text-[9px] font-mono"
-                                        : isCheatSheet
-                                          ? "bg-amber-600 text-white text-[9px] font-mono"
-                                          : "bg-[#002D62] text-white text-[9px] font-mono"
-                                    }
-                                  >
-                                    {res.type}
-                                  </Badge>
-
-                                  <span className="text-[10px] font-mono font-bold text-[#002D62] bg-[#002D62]/5 px-2 py-0.5 rounded">
-                                    Unit {res.unitNumber}
-                                  </span>
-                                </div>
-
-                                {/* Title & Author */}
-                                <div className="space-y-1">
-                                  <a
-                                    href={res.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-xs font-bold text-[#002D62] font-serif group-hover:text-[#001F44] hover:underline leading-snug line-clamp-2 block"
-                                  >
-                                    {res.title}
-                                  </a>
-                                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
-                                    <span>{res.author}</span>
-                                    <span>{res.estReadTime}</span>
-                                  </div>
-                                </div>
-
-                                {/* Summary */}
-                                <p className="text-[11px] text-[#555] leading-relaxed line-clamp-3">
-                                  {res.summary}
-                                </p>
-
-                                {/* Topic Tags */}
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  {res.topics.slice(0, 3).map((topic, idx) => (
-                                    <span
-                                      key={idx}
-                                      className="text-[9px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-mono"
-                                    >
-                                      #{topic}
-                                    </span>
-                                  ))}
-                                  {res.topics.length > 3 && (
-                                    <span className="text-[9px] text-slate-400 font-mono">
-                                      +{res.topics.length - 3} more
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Card Footer: Action */}
-                              <div className="pt-2 border-t border-[#F0F0F0]">
-                                <a
-                                  href={res.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className={`w-full py-1.5 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${isWhitepaper
-                                      ? "bg-[#002D62] hover:bg-[#001F44] text-[#C5A059]"
-                                      : "bg-[#C5A059] hover:bg-[#b08d48] text-[#001F44]"
-                                    }`}
-                                >
-                                  <span>Open on sans.org</span>
-                                  <ExternalLink className="h-3.5 w-3.5" />
-                                </a>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
-                </div>
               )}
 
               {/* SECTION 5: FORENSIC BADGES & ACHIEVEMENTS */}
