@@ -1725,9 +1725,15 @@ export default function StudentDashboard() {
                 );
               })()}
 
-              {/* SECTION: FORENSIC TERMINAL SANDBOX (GUIDE + MISSIONS + PLAYGROUND) */}
+              {/* SECTION: FORENSIC TERMINAL SANDBOX (GUIDE + MISSIONS) */}
               {navSection === "forensic-sandbox" && (
                 <ForensicTerminalSandbox
+                  studentInfo={{
+                    studentId: currentUser?.id || userProfile.id || "guest-student",
+                    studentName: userProfile.name || "Criminology Student",
+                    studentIdNumber: userProfile.id || "",
+                    section: userProfile.section || "Unassigned"
+                  }}
                   onAwardXP={handleAwardSandboxXP}
                   onAwardBadge={(badgeName) => {
                     setPracticumNotice(`🎉 Forensic Badge Unlocked: ${badgeName}!`);
@@ -1740,6 +1746,12 @@ export default function StudentDashboard() {
               {navSection === "terminal-playground" && (
                 <ForensicTerminalSandbox
                   defaultTab="missions"
+                  studentInfo={{
+                    studentId: currentUser?.id || userProfile.id || "guest-student",
+                    studentName: userProfile.name || "Criminology Student",
+                    studentIdNumber: userProfile.id || "",
+                    section: userProfile.section || "Unassigned"
+                  }}
                   onAwardXP={handleAwardSandboxXP}
                   onAwardBadge={(badgeName) => {
                     setPracticumNotice(`🎉 Forensic Badge Unlocked: ${badgeName}!`);

@@ -83,6 +83,7 @@ import FacultyUserGradingHub from "@/components/FacultyUserGradingHub";
 import AdminProfileSettings from "@/components/AdminProfileSettings";
 import AdminOverviewDashboard from "@/components/AdminOverviewDashboard";
 import { subscribeToLessonAssessments } from "@/lib/lessonAssessmentsService";
+import { subscribeToForensicCaseSubmissions } from "@/lib/forensicCaseSubmissionsService";
 import { subscribeToMaintenanceStatus } from "@/lib/maintenanceService";
 
 // Shadcn UI Components
@@ -900,22 +901,30 @@ export default function AdminDashboard() {
       });
     });
 
+    const unsubscribeCtfSubmissions = subscribeToForensicCaseSubmissions(() => {
+      getCohortRoster().then((roster) => {
+        setCohortRoster(roster);
+      });
+    });
+
     window.addEventListener("cdi409_case_topics_updated", handleTopicsUpdate);
     window.addEventListener("cdi409_curriculum_updated", handleCurriculumUpdate);
 
     return () => {
       unsubscribe();
       unsubscribeAssessments();
+      unsubscribeCtfSubmissions();
       window.removeEventListener("cdi409_case_topics_updated", handleTopicsUpdate);
       window.removeEventListener("cdi409_curriculum_updated", handleCurriculumUpdate);
     };
   }, []);
 
-  // Re-fetch live cohort roster & dynamic Classwork (40%) whenever opening Overview / User Management / Gradebook / CHED Transmittal
+  // Re-fetch live cohort roster & dynamic Classwork (40%) whenever opening Overview / User Management / Case Missions / Gradebook / CHED Transmittal
   useEffect(() => {
     if (
       activeSection !== "overview" &&
       activeSection !== "students" &&
+      activeSection !== "case-missions" &&
       activeSection !== "grade-curve" &&
       activeSection !== "ched-transmittal"
     ) {
@@ -2475,7 +2484,14 @@ export default function AdminDashboard() {
 
           {/* SECTION: FORENSIC CASE MISSIONS & CTF BUILDER */}
           {activeSection === "case-missions" && (
-            <CaseMissionsManager />
+            <CaseMissionsManager
+              cohortRoster={cohortRoster}
+              facultyName={facultyProfile.name || "Faculty Instructor"}
+              onRefreshRoster={async () => {
+                const roster = await getCohortRoster();
+                setCohortRoster(roster);
+              }}
+            />
           )}
 
           {/* SECTION: UNIFIED LESSONS & ASSESSMENTS MANAGER */}

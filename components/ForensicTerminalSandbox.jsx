@@ -54,6 +54,12 @@ import {
   subscribeToForensicCases,
   parseCaseTerminalSpec
 } from "@/lib/forensicCasesService";
+import {
+  saveForensicCaseSolve,
+  recordWrongCaseAttempt,
+  fetchStudentCaseSubmissions,
+  subscribeToForensicCaseSubmissions
+} from "@/lib/forensicCaseSubmissionsService";
 
 // Exported for backward-compatibility with other modules
 export const FORENSIC_CASES = DEFAULT_FORENSIC_CASES;
@@ -1501,8 +1507,24 @@ export function KaliTerminalWindow({
 export default function ForensicTerminalSandbox({
   onAwardXP,
   onAwardBadge,
-  defaultTab = "cadet"
+  defaultTab = "cadet",
+  studentInfo = null
 }) {
+  const resolvedStudent = useMemo(
+    () => ({
+      studentId: String(studentInfo?.studentId || "guest-student"),
+      studentName: String(studentInfo?.studentName || "Criminology Student"),
+      studentIdNumber: String(studentInfo?.studentIdNumber || ""),
+      section: String(studentInfo?.section || "Unassigned")
+    }),
+    [
+      studentInfo?.studentId,
+      studentInfo?.studentName,
+      studentInfo?.studentIdNumber,
+      studentInfo?.section
+    ]
+  );
+
   const normalizedDefaultTab = defaultTab === "playground" ? "missions" : defaultTab || "cadet";
   const [sandboxMode, setSandboxMode] = useState(normalizedDefaultTab);
   const [lastDefaultTab, setLastDefaultTab] = useState(normalizedDefaultTab);
@@ -1592,6 +1614,7 @@ export default function ForensicTerminalSandbox({
     }
     return {};
   });
+  const [studentSubmissionsByCase, setStudentSubmissionsByCase] = useState({});
   const [caseSteps, setCaseSteps] = useState(() => {
     if (typeof window !== "undefined") {
       try {
@@ -1640,6 +1663,46 @@ export default function ForensicTerminalSandbox({
       return next;
     });
   }, []);
+
+  // Load this student's CTF/Case Mission submissions from Supabase + local cache
+  useEffect(() => {
+    let isMounted = true;
+    const sid = resolvedStudent.studentId;
+
+    const applySubmissionsList = (list = []) => {
+      const byCase = {};
+      const solvedMap = {};
+      (list || []).forEach((rec) => {
+        if (!rec?.caseId) return;
+        if (sid !== "guest-student" && rec.studentId !== sid) return;
+        byCase[rec.caseId] = rec;
+        if (rec.status === "solved") solvedMap[rec.caseId] = true;
+      });
+      setStudentSubmissionsByCase(byCase);
+      if (sid !== "guest-student") {
+        setCompletedCases(solvedMap);
+      } else if (Object.keys(solvedMap).length > 0) {
+        setCompletedCases((prev) => ({ ...prev, ...solvedMap }));
+      }
+    };
+
+    fetchStudentCaseSubmissions(sid)
+      .then(({ submissions }) => {
+        if (isMounted) applySubmissionsList(submissions);
+      })
+      .catch(() => {
+        // Graceful offline fallback
+      });
+
+    const unsubSubmissions = subscribeToForensicCaseSubmissions((allLocal) => {
+      if (isMounted) applySubmissionsList(allLocal);
+    });
+
+    return () => {
+      isMounted = false;
+      unsubSubmissions();
+    };
+  }, [resolvedStudent.studentId]);
 
   // Load dynamic cases authored by instructors / admin
   useEffect(() => {
@@ -1710,21 +1773,41 @@ export default function ForensicTerminalSandbox({
   };
 
   const handleSuccessFlag = useCallback(
-    (c) => {
-      const alreadySolved = completedCases[c.id];
+    (c, submittedFlagText = "", commandsList = []) => {
+      const alreadySolved = Boolean(completedCases[c.id]);
       setCompletedCases((prev) => {
         const next = { ...prev, [c.id]: true };
-        if (typeof window !== "undefined") {
+        if (typeof window !== "undefined" && resolvedStudent.studentId === "guest-student") {
           localStorage.setItem("cdi409_completed_cases", JSON.stringify(next));
         }
         return next;
       });
       (c.tasks || []).forEach((_, i) => markStepDone(c.id, i));
+
+      // Persist separate CTF/Practicum score, XP & command audit log for Faculty tracking
+      saveForensicCaseSolve({
+        ...resolvedStudent,
+        caseItem: c,
+        submittedFlag: submittedFlagText || c.flagSolution || "",
+        commandsUsed: commandsList
+      })
+        .then((res) => {
+          if (res?.record) {
+            setStudentSubmissionsByCase((prev) => ({
+              ...prev,
+              [c.id]: res.record
+            }));
+          }
+        })
+        .catch(() => {
+          // Local cache already saved inside service
+        });
+
       if (alreadySolved) return;
       if (onAwardXP) onAwardXP(c.xpReward);
       if (onAwardBadge) onAwardBadge(c.badgeName);
     },
-    [completedCases, markStepDone, onAwardXP, onAwardBadge]
+    [completedCases, markStepDone, onAwardXP, onAwardBadge, resolvedStudent]
   );
 
   const parseCaseCommand = (fullCmd, cmd, currentCase, sessionHistory = []) => {
@@ -1851,14 +1934,20 @@ export default function ForensicTerminalSandbox({
       if (!submitted) return { type: "error", text: "usage: submit FLAG{...}" };
       if (normalizeAnswer(submitted) === normalizeAnswer(currentCase.flagSolution)) {
         const already = completedCases[currentCase.id];
-        handleSuccessFlag(currentCase);
+        handleSuccessFlag(currentCase, submitted, sessionHistory);
         return {
           type: "output",
           text: already
             ? `[OK] Verified (${currentCase.caseCode} already completed).`
-            : `[OK] Proof verified. +${currentCase.xpReward} XP · Badge unlocked: ${currentCase.badgeName}`
+            : `[OK] Proof verified. +${currentCase.xpReward} XP · Badge unlocked: ${currentCase.badgeName} · CTF Score recorded.`
         };
       }
+      recordWrongCaseAttempt({
+        ...resolvedStudent,
+        caseItem: currentCase,
+        submittedFlag: submitted,
+        commandsUsed: sessionHistory
+      }).catch(() => {});
       return {
         type: "error",
         text: `submit: invalid proof flag`
@@ -2682,16 +2771,23 @@ Modify: 2026-10-12 23:25:00.000000000 +0800`
     e.preventDefault();
     if (!userFlagInput.trim() || !selectedCase) return;
 
-    if (normalizeAnswer(userFlagInput) === normalizeAnswer(selectedCase.flagSolution)) {
+    const submittedText = userFlagInput.trim();
+    if (normalizeAnswer(submittedText) === normalizeAnswer(selectedCase.flagSolution)) {
       const already = completedCases[selectedCase.id];
-      handleSuccessFlag(selectedCase);
+      handleSuccessFlag(selectedCase, submittedText, enteredCommands);
       setFlagFeedback({
         success: true,
         message: already
-          ? "Correct! You already solved this case — no extra XP this time."
-          : `Case solved! You earned +${selectedCase.xpReward} XP and the '${selectedCase.badgeName}' badge.`
+          ? "Correct! You already solved this case — your CTF score is already recorded."
+          : `Case solved! Earned +${selectedCase.xpReward} XP (${selectedCase.badgeName}) — CTF score recorded for faculty tracking.`
       });
     } else {
+      recordWrongCaseAttempt({
+        ...resolvedStudent,
+        caseItem: selectedCase,
+        submittedFlag: submittedText,
+        commandsUsed: enteredCommands
+      }).catch(() => {});
       setFlagFeedback({
         success: false,
         message: "Not quite. Make sure you copied the whole code including FLAG{ and the closing }."
@@ -3519,10 +3615,25 @@ Modify: 2026-10-12 23:25:00.000000000 +0800`
                         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs space-y-2">
                           <div className="flex items-center gap-2 font-bold text-emerald-800">
                             <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                            <span>Case Solved Successfully!</span>
+                            <span>Case Solved!</span>
                             <span className="ml-auto font-mono text-[10px] bg-white px-2 py-0.5 rounded-full text-emerald-800 border border-emerald-200">
-                              +{selectedCase.xpReward} XP
+                              CTF Score: {studentSubmissionsByCase[selectedCase.id]?.effectiveScore ?? 100}% · +{selectedCase.xpReward} XP
                             </span>
+                          </div>
+                          {studentSubmissionsByCase[selectedCase.id]?.facultyFeedback && (
+                            <div className="p-2 rounded-lg bg-white/80 border border-emerald-200 text-[11px] text-slate-700">
+                              <span className="font-bold text-[#002D62]">Faculty Note: </span>
+                              {studentSubmissionsByCase[selectedCase.id].facultyFeedback}
+                            </div>
+                          )}
+                          <div className="text-[10.5px] text-emerald-800/80 flex items-center justify-between gap-2">
+                            <span>Recorded in Faculty CTF / Practicum Scoreboard</span>
+                            {studentSubmissionsByCase[selectedCase.id]?.attemptsCount > 0 && (
+                              <span className="font-mono text-[10px]">
+                                {studentSubmissionsByCase[selectedCase.id].attemptsCount} attempt
+                                {studentSubmissionsByCase[selectedCase.id].attemptsCount === 1 ? "" : "s"}
+                              </span>
+                            )}
                           </div>
                           {(() => {
                             const currIdx = caseMissions.findIndex((c) => c.id === selectedCase.id);

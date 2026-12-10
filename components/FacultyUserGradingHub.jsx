@@ -24,7 +24,10 @@ import {
   UserCheck,
   Copy,
   Loader2,
-  GraduationCap
+  GraduationCap,
+  Trophy,
+  Terminal,
+  RotateCcw
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,6 +38,10 @@ import {
   isAttemptLate,
   saveFacultyReview
 } from "@/lib/lessonAssessmentsService";
+import {
+  saveFacultyCaseReview,
+  resetStudentCaseSubmission
+} from "@/lib/forensicCaseSubmissionsService";
 import {
   saveStudentExamGrades,
   updateStudentProfile,
@@ -139,6 +146,13 @@ export default function FacultyUserGradingHub({
   const [sitScoreInput, setSitScoreInput] = useState("90");
   const [sitFeedbackInput, setSitFeedbackInput] = useState("");
   const [isSavingSitGrade, setIsSavingSitGrade] = useState(false);
+
+  // Inline CTF / Practicum audit & review state inside modal
+  const [inspectingCtfId, setInspectingCtfId] = useState(null);
+  const [ctfScoreInput, setCtfScoreInput] = useState("100");
+  const [ctfFeedbackInput, setCtfFeedbackInput] = useState("");
+  const [isSavingCtfReview, setIsSavingCtfReview] = useState(false);
+  const [confirmResetCtfId, setConfirmResetCtfId] = useState(null);
 
   // Delete confirmation modal
   const [confirmDelete, setConfirmDelete] = useState(null); // { uuids: [], label: "" }
@@ -418,6 +432,8 @@ export default function FacultyUserGradingHub({
       section: student.section || "Unassigned"
     });
     setGradingAttemptId(null);
+    setInspectingCtfId(null);
+    setConfirmResetCtfId(null);
   };
 
   const handleRefresh = async () => {
@@ -454,7 +470,10 @@ export default function FacultyUserGradingHub({
       "Classwork (40%)",
       "Computed Final (%)",
       "FSUU GPA",
-      "Standing"
+      "Standing",
+      "CTF Cases Solved",
+      "CTF / Practicum Score (%)",
+      "CTF Total XP"
     ];
 
     const rows = filteredRoster.map((s) => [
@@ -474,7 +493,10 @@ export default function FacultyUserGradingHub({
       s.computedCw.toFixed(2),
       s.computedFinal.toFixed(2),
       s.computedGpa,
-      s.standing
+      s.standing,
+      `${s.ctfSolvedCount || 0}/${s.ctfTotalCases || 0}`,
+      s.ctfScore !== null && s.ctfScore !== undefined ? `${s.ctfScore}%` : "—",
+      s.ctfXp || 0
     ]);
 
     const csvContent =
@@ -835,6 +857,7 @@ export default function FacultyUserGradingHub({
                   <th className="py-3.5 px-3">Student</th>
                   <th className="py-3.5 px-3">Section &amp; Year</th>
                   <th className="py-3.5 px-3 text-center">Assessments</th>
+                  <th className="py-3.5 px-3 text-center">CTF / Practicum</th>
                   <th className="py-3.5 px-3 text-center">Classwork (40%)</th>
                   <th className="py-3.5 px-3 text-center">Exams (60%)</th>
                   <th className="py-3.5 px-3 text-center">Final Grade</th>
@@ -900,6 +923,29 @@ export default function FacultyUserGradingHub({
                           <div className="text-[10.5px] text-slate-400">
                             {student.assessmentsGraded || 0} graded
                           </div>
+                        )}
+                      </td>
+
+                      <td
+                        className="py-3.5 px-3 text-center whitespace-nowrap"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openStudentModal(student, "ctf");
+                        }}
+                      >
+                        {(student.ctfSolvedCount || 0) > 0 || (student.ctfSubmissions || []).length > 0 ? (
+                          <div className="inline-flex flex-col items-center">
+                            <span className="font-mono font-bold text-[#002D62]">
+                              {student.ctfScore !== null && student.ctfScore !== undefined
+                                ? `${student.ctfScore}%`
+                                : "In Progress"}
+                            </span>
+                            <span className="text-[10px] font-mono text-[#9A742E] font-semibold">
+                              {student.ctfSolvedCount || 0}/{student.ctfTotalCases || 0} solved · +{student.ctfXp || 0} XP
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 font-medium">—</span>
                         )}
                       </td>
 
@@ -1032,16 +1078,21 @@ export default function FacultyUserGradingHub({
 
             {/* Modal Pill Sub-Tabs */}
             <div className="px-5 pt-4 pb-3 border-b border-slate-100 bg-[#FAFBFD] shrink-0">
-              <div className="inline-flex items-center gap-1 bg-white p-1 rounded-full border border-slate-200">
+              <div className="inline-flex flex-wrap items-center gap-1 bg-white p-1 rounded-2xl sm:rounded-full border border-slate-200">
                 {[
                   { id: "assessments", label: `Assessments (${activeStudent.assessmentsSubmitted || 0})` },
+                  { id: "ctf", label: `CTF / Practicum (${activeStudent.ctfSolvedCount || 0})` },
                   { id: "exams", label: "Edit Exam Grades" },
                   { id: "profile", label: "Edit Profile" }
                 ].map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setModalTab(tab.id)}
+                    onClick={() => {
+                      setModalTab(tab.id);
+                      setInspectingCtfId(null);
+                      setConfirmResetCtfId(null);
+                    }}
                     className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                       modalTab === tab.id
                         ? "bg-[#002D62] text-white"
@@ -1256,6 +1307,250 @@ export default function FacultyUserGradingHub({
                                     >
                                       <Check className="h-3.5 w-3.5" />
                                       <span>{isSavingSitGrade ? "Saving..." : "Save Grade"}</span>
+                                    </Button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 1B: SEPARATE CTF / PRACTICUM CASE MISSIONS SCORE */}
+              {modalTab === "ctf" && (
+                <div className="space-y-4">
+                  <div className="px-3.5 py-2.5 rounded-xl bg-[#F4F7FB] border border-slate-200/80 text-[11.5px] text-slate-700 flex items-center gap-2">
+                    <Trophy className="h-4 w-4 text-[#C5A059] shrink-0" />
+                    <span>
+                      <strong className="text-[#002D62]">Tracked Separately:</strong> Case Mission &amp;
+                      CTF scores are recorded as a standalone Practicum score and do not change this
+                      student&apos;s 40% Lesson Classwork average.
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="p-3 rounded-xl bg-[#F4F7FB] border border-slate-200/70 text-center">
+                      <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                        Cases Solved
+                      </div>
+                      <div className="text-lg font-bold text-[#002D62] font-mono mt-0.5">
+                        {activeStudent.ctfSolvedCount || 0} / {activeStudent.ctfTotalCases || 0}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 font-mono">
+                        {activeStudent.ctfCompletionPct || 0}% complete
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-[#F4F7FB] border border-slate-200/70 text-center">
+                      <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                        CTF / Practicum Score
+                      </div>
+                      <div className="text-lg font-bold text-emerald-700 font-mono mt-0.5">
+                        {activeStudent.ctfScore !== null && activeStudent.ctfScore !== undefined
+                          ? `${activeStudent.ctfScore}%`
+                          : "—"}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500">Separate practicum mean</div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-[#F4F7FB] border border-slate-200/70 text-center">
+                      <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                        Total CTF XP
+                      </div>
+                      <div className="text-lg font-bold text-[#9A742E] font-mono mt-0.5">
+                        +{activeStudent.ctfXp || 0} XP
+                      </div>
+                      <div className="text-[10.5px] text-slate-500">Terminal badges &amp; flags</div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-[#002D62]">
+                      Case Mission Submissions &amp; Command Audit
+                    </div>
+
+                    {!activeStudent.ctfSubmissions || activeStudent.ctfSubmissions.length === 0 ? (
+                      <div className="p-6 text-center rounded-xl bg-[#FAFBFD] border border-dashed border-slate-200 text-xs text-slate-500">
+                        This student has not attempted or solved any Case Missions yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {activeStudent.ctfSubmissions.map((sub) => {
+                          const isInspecting = inspectingCtfId === sub.id;
+                          const cmdCount = sub.commandsUsed?.length || 0;
+                          return (
+                            <div
+                              key={sub.id}
+                              className="p-3.5 rounded-xl bg-[#FAFBFD] border border-slate-200/80 space-y-2.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#002D62] text-[#DFCA95]">
+                                      {sub.caseCode || "CASE"}
+                                    </span>
+                                    <span className="text-xs font-bold text-slate-900 truncate">
+                                      {sub.caseTitle}
+                                    </span>
+                                    {sub.status === "solved" ? (
+                                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                        Solved
+                                      </span>
+                                    ) : (
+                                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                        In Progress
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 mt-0.5">
+                                    {formatDateCompact(sub.solvedAt || sub.updatedAt)} ·{" "}
+                                    {sub.attemptsCount} attempt{sub.attemptsCount === 1 ? "" : "s"} ·{" "}
+                                    {cmdCount} terminal cmd{cmdCount === 1 ? "" : "s"}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="font-mono font-bold text-xs text-[#002D62]">
+                                    {sub.status === "solved" || sub.facultyScore !== null
+                                      ? `${sub.effectiveScore}%`
+                                      : "—"}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isInspecting) {
+                                        setInspectingCtfId(null);
+                                      } else {
+                                        setInspectingCtfId(sub.id);
+                                        setCtfScoreInput(String(sub.facultyScore ?? sub.score ?? 100));
+                                        setCtfFeedbackInput(sub.facultyFeedback || "");
+                                        setConfirmResetCtfId(null);
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 rounded-full bg-[#002D62] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Terminal className="h-3 w-3" />
+                                    <span>{isInspecting ? "Close" : "Audit / Score"}</span>
+                                  </button>
+                                </div>
+                              </div>
+
+                              {isInspecting && (
+                                <div className="pt-2.5 border-t border-slate-200 space-y-2.5">
+                                  <div className="rounded-lg bg-[#0B1220] text-slate-200 p-2.5 font-mono text-[11px] max-h-36 overflow-y-auto space-y-1">
+                                    {cmdCount === 0 ? (
+                                      <div className="text-slate-400 italic">
+                                        (No terminal commands logged before flag submission.)
+                                      </div>
+                                    ) : (
+                                      sub.commandsUsed.map((cmd, idx) => (
+                                        <div key={idx} className="flex gap-2">
+                                          <span className="text-slate-500 select-none w-4 text-right shrink-0">
+                                            {idx + 1}
+                                          </span>
+                                          <span className="text-emerald-400 shrink-0">$</span>
+                                          <span className="break-all">{cmd}</span>
+                                        </div>
+                                      ))
+                                    )}
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={100}
+                                      value={ctfScoreInput}
+                                      onChange={(e) => setCtfScoreInput(e.target.value)}
+                                      placeholder="CTF Score (0-100)"
+                                      className="px-3 py-1.5 text-xs font-mono font-bold rounded-lg border border-slate-200 bg-white"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={ctfFeedbackInput}
+                                      onChange={(e) => setCtfFeedbackInput(e.target.value)}
+                                      placeholder="Optional practicum feedback for student..."
+                                      className="sm:col-span-3 px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
+                                    />
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    {confirmResetCtfId === sub.id ? (
+                                      <div className="flex items-center gap-1.5 text-[11px]">
+                                        <span className="text-rose-700 font-semibold">Reset case?</span>
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            const res = await resetStudentCaseSubmission({
+                                              studentId: sub.studentId,
+                                              caseId: sub.caseId
+                                            });
+                                            if (res.success) {
+                                              setConfirmResetCtfId(null);
+                                              setInspectingCtfId(null);
+                                              if (onRefreshRoster) await onRefreshRoster();
+                                              flashToast("success", `Reset ${sub.caseCode || sub.caseTitle} for ${activeStudent.name}.`);
+                                            }
+                                          }}
+                                          className="px-2 py-0.5 rounded bg-rose-600 text-white font-bold cursor-pointer"
+                                        >
+                                          Confirm
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmResetCtfId(null)}
+                                          className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmResetCtfId(sub.id)}
+                                        className="text-[11px] text-rose-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <RotateCcw className="h-3 w-3" />
+                                        <span>Reset for Retake</span>
+                                      </button>
+                                    )}
+
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      disabled={isSavingCtfReview}
+                                      onClick={async () => {
+                                        setIsSavingCtfReview(true);
+                                        try {
+                                          const res = await saveFacultyCaseReview({
+                                            studentId: sub.studentId,
+                                            caseId: sub.caseId,
+                                            facultyScore: Number(ctfScoreInput),
+                                            facultyFeedback: ctfFeedbackInput,
+                                            reviewedBy: facultyName
+                                          });
+                                          if (!res.success) {
+                                            flashToast("error", res.error || "Could not save CTF score.");
+                                            return;
+                                          }
+                                          setInspectingCtfId(null);
+                                          if (onRefreshRoster) await onRefreshRoster();
+                                          flashToast(
+                                            "success",
+                                            `Saved CTF score (${Number(ctfScoreInput)}%) for ${activeStudent.name}.`
+                                          );
+                                        } finally {
+                                          setIsSavingCtfReview(false);
+                                        }
+                                      }}
+                                      className="h-8 px-4 text-xs bg-[#002D62] hover:bg-[#001F44] text-white rounded-full gap-1 cursor-pointer"
+                                    >
+                                      <Check className="h-3.5 w-3.5" />
+                                      <span>{isSavingCtfReview ? "Saving..." : "Save CTF Score"}</span>
                                     </Button>
                                   </div>
                                 </div>

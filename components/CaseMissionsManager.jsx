@@ -43,7 +43,8 @@ import {
   Info,
   Bug,
   Globe,
-  Wifi
+  Wifi,
+  Trophy
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,11 @@ import {
   serializeCaseTerminalSpec,
   inferEvidenceFilesFromCommands
 } from "@/lib/forensicCasesService";
+import {
+  fetchAllForensicCaseSubmissions,
+  subscribeToForensicCaseSubmissions
+} from "@/lib/forensicCaseSubmissionsService";
+import CaseMissionsScoreboard from "@/components/CaseMissionsScoreboard";
 import { INITIAL_VFS, executePlaygroundCommand } from "@/lib/virtualForensicFs";
 
 function createPreviewBootLines() {
@@ -685,9 +691,18 @@ const PHILIPPINE_LAWS = [
   { value: "Budapest Convention on Cybercrime", label: "Budapest Convention on Cybercrime (Art. 16 Expedited Preservation of Data)" }
 ];
 
-export default function CaseMissionsManager() {
+export default function CaseMissionsManager({
+  cohortRoster = [],
+  facultyName = "Faculty Instructor",
+  onRefreshRoster
+}) {
   const [cases, setCases] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [managerView, setManagerView] = useState("dockets"); // "dockets" | "scores"
+  const [scoreboardCaseFilter, setScoreboardCaseFilter] = useState("All");
+  const [ctfSubmissions, setCtfSubmissions] = useState([]);
+  const [isLoadingSubmissions, setIsLoadingSubmissions] = useState(true);
+  const [submissionsTableMissing, setSubmissionsTableMissing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [difficultyFilter, setDifficultyFilter] = useState("All");
   const [revealedFlags, setRevealedFlags] = useState({});
@@ -739,7 +754,18 @@ export default function CaseMissionsManager() {
   const previewInputRef = useRef(null);
   const previewTabAttemptRef = useRef(null);
 
-  // Load cases on mount
+  const reloadCtfSubmissions = async () => {
+    setIsLoadingSubmissions(true);
+    try {
+      const { submissions, tableMissing } = await fetchAllForensicCaseSubmissions();
+      setCtfSubmissions(submissions || []);
+      setSubmissionsTableMissing(Boolean(tableMissing));
+    } finally {
+      setIsLoadingSubmissions(false);
+    }
+  };
+
+  // Load cases and student CTF submissions on mount
   useEffect(() => {
     let active = true;
     fetchForensicCases()
@@ -752,22 +778,56 @@ export default function CaseMissionsManager() {
       .finally(() => {
         if (active) setIsLoading(false);
       });
+
+    fetchAllForensicCaseSubmissions()
+      .then(({ submissions, tableMissing }) => {
+        if (active) {
+          setCtfSubmissions(submissions || []);
+          setSubmissionsTableMissing(Boolean(tableMissing));
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingSubmissions(false);
+      });
+
+    const unsubSubs = subscribeToForensicCaseSubmissions((updatedLocal) => {
+      if (active && Array.isArray(updatedLocal)) {
+        setCtfSubmissions(updatedLocal);
+      }
+    });
+
     return () => {
       active = false;
+      unsubSubs();
     };
   }, []);
+
+  // Per-case solve counters for badges on Case Dockets
+  const solvedCountByCase = useMemo(() => {
+    const counts = {};
+    (ctfSubmissions || []).forEach((sub) => {
+      if (sub.status === "solved" && sub.caseId) {
+        counts[sub.caseId] = (counts[sub.caseId] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [ctfSubmissions]);
 
   // Metrics summary
   const metrics = useMemo(() => {
     const totalCases = cases.length;
     const totalXP = cases.reduce((acc, c) => acc + (Number(c.xpReward) || 0), 0);
     const statutesSet = new Set(cases.map((c) => c.statute?.split("(")[0]?.trim()).filter(Boolean));
+    const solvedSubs = (ctfSubmissions || []).filter((s) => s.status === "solved");
+    const activeStudents = new Set(solvedSubs.map((s) => s.studentId)).size;
     return {
       totalCases,
       totalXP,
-      statutesCount: statutesSet.size
+      statutesCount: statutesSet.size,
+      totalSolves: solvedSubs.length,
+      activeStudents
     };
-  }, [cases]);
+  }, [cases, ctfSubmissions]);
 
   // Filtered cases
   const filteredCases = useMemo(() => {
@@ -1405,7 +1465,7 @@ export default function CaseMissionsManager() {
         </div>
 
         {/* Inline Live Metrics Strip */}
-        <div className="mt-4 pt-4 border-t border-white/10 grid grid-cols-3 gap-3 text-xs">
+        <div className="mt-4 pt-4 border-t border-white/10 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           <div className="bg-white/10 rounded-xl px-3.5 py-2.5 border border-white/10 flex items-center justify-between gap-2">
             <div>
               <div className="text-[10px] text-sky-200/80 uppercase font-mono">Published Cases</div>
@@ -1433,6 +1493,74 @@ export default function CaseMissionsManager() {
             </div>
             <Scale className="h-4 w-4 text-[#DFCA95] hidden sm:block" />
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setScoreboardCaseFilter("All");
+              setManagerView("scores");
+            }}
+            className="bg-white/10 hover:bg-white/15 transition-colors rounded-xl px-3.5 py-2.5 border border-[#C5A059]/35 flex items-center justify-between gap-2 text-left cursor-pointer"
+          >
+            <div>
+              <div className="text-[10px] text-[#DFCA95] uppercase font-mono">Student CTF Solves</div>
+              <div className="text-lg font-bold font-mono text-white leading-tight mt-0.5">
+                {metrics.totalSolves}{" "}
+                <span className="text-[11px] font-normal text-sky-200">
+                  ({metrics.activeStudents} active)
+                </span>
+              </div>
+            </div>
+            <Trophy className="h-4 w-4 text-[#DFCA95] hidden sm:block" />
+          </button>
+        </div>
+      </div>
+
+      {/* Primary View Switcher: Case Dockets vs Student CTF Scores */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center p-1 rounded-2xl bg-white border border-slate-200 shadow-2xs gap-1">
+          <button
+            type="button"
+            onClick={() => setManagerView("dockets")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              managerView === "dockets"
+                ? "bg-[#002D62] text-white shadow-xs"
+                : "text-slate-600 hover:text-[#002D62] hover:bg-slate-50"
+            }`}
+          >
+            <Terminal className="h-3.5 w-3.5 text-[#C5A059]" />
+            <span>Case Dockets</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] ${
+                managerView === "dockets"
+                  ? "bg-white/15 text-[#DFCA95]"
+                  : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {cases.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setManagerView("scores")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              managerView === "scores"
+                ? "bg-[#002D62] text-white shadow-xs"
+                : "text-slate-600 hover:text-[#002D62] hover:bg-slate-50"
+            }`}
+          >
+            <Trophy className="h-3.5 w-3.5 text-[#C5A059]" />
+            <span>Student Scores</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] ${
+                managerView === "scores"
+                  ? "bg-white/15 text-[#DFCA95]"
+                  : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+              }`}
+            >
+              {metrics.totalSolves} solved
+            </span>
+          </button>
         </div>
       </div>
 
@@ -1463,6 +1591,24 @@ export default function CaseMissionsManager() {
         </div>
       )}
 
+      {/* TAB B: STUDENT CTF SCORES & SUBMISSIONS TRACKER */}
+      {managerView === "scores" && (
+        <CaseMissionsScoreboard
+          cases={cases}
+          submissions={ctfSubmissions}
+          cohortRoster={cohortRoster}
+          isLoading={isLoadingSubmissions}
+          tableMissing={submissionsTableMissing}
+          facultyName={facultyName}
+          initialCaseFilter={scoreboardCaseFilter}
+          onRefresh={reloadCtfSubmissions}
+          onAfterMutate={onRefreshRoster}
+        />
+      )}
+
+      {/* TAB A: CASE DOCKETS & AUTHORING */}
+      {managerView === "dockets" && (
+      <>
       {/* 2. Collapsible Chapter 1 Toolkit Starter Templates Shelf */}
       {templatesVisible && (
         <Card className="p-4 sm:p-5 bg-white border-slate-200 rounded-2xl shadow-2xs space-y-3.5 animate-in fade-in">
@@ -1652,6 +1798,17 @@ export default function CaseMissionsManager() {
                     </div>
 
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setScoreboardCaseFilter(c.id);
+                          setManagerView("scores");
+                        }}
+                        className="font-mono text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                        title="View student CTF submissions for this case"
+                      >
+                        {solvedCountByCase[c.id] || 0} solved
+                      </button>
                       <span className="font-mono text-xs font-bold text-[#9A742E] bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-full">
                         +{c.xpReward} XP
                       </span>
@@ -1804,6 +1961,8 @@ export default function CaseMissionsManager() {
             );
           })}
         </div>
+      )}
+      </>
       )}
 
       {/* =========================================================================
