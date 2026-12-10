@@ -69,15 +69,12 @@ import {
 } from "lucide-react";
 
 import {
-  getAllProfiles,
-  updateUserRole,
-  updateUserProfile,
-  createUserProfile,
-  deleteUserProfile,
-  sendPasswordReset,
+  getEnrichedUsers,
+  subscribeToProfiles,
   getAuditLogs,
   getSystemStats
 } from "@/lib/superAdminService";
+import SuperAdminUserManagement from "@/components/SuperAdminUserManagement";
 import {
   getMaintenanceStatus,
   setMaintenanceStatus,
@@ -124,53 +121,23 @@ export default function SuperAdminDashboard() {
 
   // Dynamic Live Database State
   const [profiles, setProfiles] = useState([]);
+  const [authSynced, setAuthSynced] = useState(false);
+  const [hasLiveAuthSession, setHasLiveAuthSession] = useState(true);
+  const [currentAdmin, setCurrentAdmin] = useState({
+    id: "",
+    name: "Root Administrator",
+    email: ""
+  });
   const [auditLogs, setAuditLogs] = useState([]);
   const [labSubmissions, setLabSubmissions] = useState([]);
   const [sysStats, setSysStats] = useState({ totalUsers: 0, facultyCount: 0, studentCount: 0, labSessions: 0 });
   const [liveLatency, setLiveLatency] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [actionNotice, setActionNotice] = useState(null); // { type: 'success' | 'error' | 'info', message: string }
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // User Management State
-  const [userSearch, setUserSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState("all"); // 'all', 'student', 'instructor', 'superadmin'
-  const [sortBy, setSortBy] = useState("newest"); // 'newest', 'name-asc', 'name-desc', 'role'
-  const [viewMode, setViewMode] = useState("table"); // 'table' | 'cards'
-
-  // Modals
-  const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
-  const [isEditUserModalOpen, setIsEditUserModalOpen] = useState(false);
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
+  // System Broadcast Modal
   const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
   const [broadcastMessage, setBroadcastMessage] = useState("");
-
-  // Target User State
-  const [selectedUser, setSelectedUser] = useState(null);
-  const [targetRole, setTargetRole] = useState("instructor");
-
-  // Forms with clean institutional defaults
-  const [newUserForm, setNewUserForm] = useState({
-    fullName: "",
-    email: "",
-    studentOrFacultyId: "",
-    role: "student",
-    program: "Bachelor of Science in Criminology",
-    section: "Section Alpha",
-    yearLevel: "4th Year",
-    password: ""
-  });
-
-  const [editUserForm, setEditUserForm] = useState({
-    fullName: "",
-    email: "",
-    studentOrFacultyId: "",
-    role: "student",
-    program: "Bachelor of Science in Criminology",
-    section: "Section Alpha",
-    yearLevel: "4th Year"
-  });
 
   // RLS Diagnostic Verification
   const [isVerifyingRLS, setIsVerifyingRLS] = useState(false);
@@ -199,18 +166,24 @@ export default function SuperAdminDashboard() {
     async function verifySuperAdminClearance() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
+        setHasLiveAuthSession(Boolean(session?.access_token));
         let role = null;
         let email = session?.user?.email?.toLowerCase() || "";
 
         if (session?.user) {
           const { data: profile } = await supabase
             .from("profiles")
-            .select("role")
+            .select("id, role, full_name, email")
             .eq("id", session.user.id)
             .single();
           if (profile?.role) {
             role = profile.role.toLowerCase();
           }
+          setCurrentAdmin({
+            id: session.user.id,
+            name: profile?.full_name || session.user.user_metadata?.full_name || session.user.email?.split("@")[0] || "Root Administrator",
+            email: profile?.email || session.user.email || ""
+          });
         }
 
         if (!role && typeof window !== "undefined") {
@@ -280,15 +253,16 @@ export default function SuperAdminDashboard() {
     setIsLoading(true);
     const start = performance.now();
     try {
-      const [fetchedProfiles, fetchedLogs, fetchedStats, fetchedLabs] = await Promise.all([
-        getAllProfiles(),
+      const [enrichedResult, fetchedLogs, fetchedStats, fetchedLabs] = await Promise.all([
+        getEnrichedUsers(),
         getAuditLogs(),
         getSystemStats(),
         getPracticumSubmissions()
       ]);
       const elapsed = Math.round(performance.now() - start);
       setLiveLatency(elapsed);
-      setProfiles(fetchedProfiles || []);
+      setProfiles(enrichedResult?.users || []);
+      setAuthSynced(Boolean(enrichedResult?.authSynced));
       setAuditLogs(fetchedLogs || []);
       setSysStats(fetchedStats || { totalUsers: 0, facultyCount: 0, studentCount: 0, labSessions: 0 });
       setLabSubmissions(fetchedLabs || []);
@@ -300,12 +274,60 @@ export default function SuperAdminDashboard() {
   };
 
   useEffect(() => {
-    loadData();
-    const unsubscribe = subscribeToMaintenanceStatus((status) => {
+    let active = true;
+    const start = performance.now();
+    Promise.all([
+      getEnrichedUsers(),
+      getAuditLogs(),
+      getSystemStats(),
+      getPracticumSubmissions()
+    ])
+      .then(([enrichedResult, fetchedLogs, fetchedStats, fetchedLabs]) => {
+        if (!active) return;
+        setLiveLatency(Math.round(performance.now() - start));
+        setProfiles(enrichedResult?.users || []);
+        setAuthSynced(Boolean(enrichedResult?.authSynced));
+        setAuditLogs(fetchedLogs || []);
+        setSysStats(fetchedStats || { totalUsers: 0, facultyCount: 0, studentCount: 0, labSessions: 0 });
+        setLabSubmissions(fetchedLabs || []);
+      })
+      .catch((err) => {
+        console.error("Error loading SuperAdmin live data:", err);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    const unsubscribeMaintenance = subscribeToMaintenanceStatus((status) => {
       setMaintenanceMode(Boolean(status?.active));
     });
-    return () => unsubscribe();
+    const unsubscribeProfiles = subscribeToProfiles(() => {
+      loadData();
+    });
+    return () => {
+      active = false;
+      unsubscribeMaintenance();
+      unsubscribeProfiles();
+    };
   }, []);
+
+  // Refresh live directory automatically whenever entering User Management tab
+  useEffect(() => {
+    if (activeTab !== "user-management") return undefined;
+    let active = true;
+    Promise.all([getEnrichedUsers(), getSystemStats(), getAuditLogs()]).then(
+      ([enrichedResult, fetchedStats, fetchedLogs]) => {
+        if (!active) return;
+        setProfiles(enrichedResult?.users || []);
+        setAuthSynced(Boolean(enrichedResult?.authSynced));
+        setSysStats(fetchedStats || { totalUsers: 0, facultyCount: 0, studentCount: 0, labSessions: 0 });
+        setAuditLogs(fetchedLogs || []);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
 
   const handleLogout = async () => {
     if (typeof window !== "undefined") {
@@ -344,144 +366,9 @@ export default function SuperAdminDashboard() {
     }
   };
 
-  const handleCreateUser = async (e) => {
-    e.preventDefault();
-    if (!newUserForm.email || !newUserForm.fullName) {
-      showToast("error", "Full Name and Institutional Email are required.");
-      return;
-    }
-    setIsSubmitting(true);
-    const result = await createUserProfile({
-      ...newUserForm,
-      password: newUserForm.password || "Ur10s2026!"
-    });
-    setIsSubmitting(false);
-
-    if (result.success) {
-      setIsAddUserModalOpen(false);
-      setNewUserForm({
-        fullName: "",
-        email: "",
-        studentOrFacultyId: "",
-        role: "student",
-        program: "Bachelor of Science in Criminology",
-        section: "Section Alpha",
-        yearLevel: "4th Year",
-        password: ""
-      });
-      await loadData();
-      showToast("success", `Account provisioned for ${result.profile?.full_name || "user"}.`);
-    } else {
-      showToast("error", result.error || "Failed to provision user.");
-    }
-  };
-
-  const handleOpenEditUser = (user) => {
-    setSelectedUser(user);
-    setEditUserForm({
-      fullName: user.full_name || "",
-      email: user.email || "",
-      studentOrFacultyId: user.student_or_faculty_id || "",
-      role: user.role || "student",
-      program: user.program || "Bachelor of Science in Criminology",
-      section: user.section || "Section Alpha",
-      yearLevel: user.year_level || "4th Year"
-    });
-    setIsEditUserModalOpen(true);
-  };
-
-  const handleSaveEditUser = async (e) => {
-    e.preventDefault();
-    if (!selectedUser) return;
-    setIsSubmitting(true);
-    const result = await updateUserProfile(selectedUser.id, {
-      full_name: editUserForm.fullName,
-      email: editUserForm.email,
-      student_or_faculty_id: editUserForm.studentOrFacultyId,
-      role: editUserForm.role,
-      program: editUserForm.program,
-      section: editUserForm.section,
-      year_level: editUserForm.yearLevel
-    });
-    setIsSubmitting(false);
-
-    if (result.success) {
-      setIsEditUserModalOpen(false);
-      setProfiles((prev) => prev.map((p) => (p.id === selectedUser.id ? { ...p, ...result.profile } : p)));
-      const [freshStats, freshLogs] = await Promise.all([getSystemStats(), getAuditLogs()]);
-      setSysStats(freshStats);
-      setAuditLogs(freshLogs);
-      showToast("success", `Profile updated for ${editUserForm.fullName}.`);
-    } else {
-      showToast("error", result.error || "Failed to update profile.");
-    }
-  };
-
-  const handleOpenDelete = (user) => {
-    setSelectedUser(user);
-    setIsDeleteModalOpen(true);
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!selectedUser) return;
-    setIsSubmitting(true);
-    const result = await deleteUserProfile(selectedUser.id, selectedUser.full_name);
-    setIsSubmitting(false);
-
-    if (result.success) {
-      setIsDeleteModalOpen(false);
-      setProfiles((prev) => prev.filter((p) => p.id !== selectedUser.id));
-      const [freshStats, freshLogs] = await Promise.all([getSystemStats(), getAuditLogs()]);
-      setSysStats(freshStats);
-      setAuditLogs(freshLogs);
-      showToast("success", `User ${selectedUser.full_name} deleted successfully.`);
-    } else {
-      showToast("error", result.error || "Failed to delete user profile.");
-    }
-  };
-
-  const handleOpenRoleChange = (user) => {
-    setSelectedUser(user);
-    setTargetRole(user.role === "instructor" ? "student" : "instructor");
-    setIsRoleModalOpen(true);
-  };
-
-  const handleConfirmRoleChange = async () => {
-    if (!selectedUser) return;
-    setIsSubmitting(true);
-    const updatedUser = await updateUserRole(selectedUser.id, targetRole);
-    setIsSubmitting(false);
-
-    if (updatedUser) {
-      setIsRoleModalOpen(false);
-      setProfiles((prev) => prev.map((p) => (p.id === selectedUser.id ? { ...p, role: updatedUser.role } : p)));
-      const [freshStats, freshLogs] = await Promise.all([getSystemStats(), getAuditLogs()]);
-      setSysStats(freshStats);
-      setAuditLogs(freshLogs);
-      showToast("success", `Security role for ${selectedUser.full_name} updated to ${targetRole}.`);
-    } else {
-      showToast("error", "Failed to update role.");
-    }
-  };
-
-  const handleResetPassword = async (user) => {
-    if (!user.email) {
-      showToast("error", `User ${user.full_name} has no recorded institutional email.`);
-      return;
-    }
-    const result = await sendPasswordReset(user.email);
-    if (result.success) {
-      showToast("success", `Password recovery dispatched to ${user.email}.`);
-      const freshLogs = await getAuditLogs();
-      setAuditLogs(freshLogs);
-    } else {
-      showToast("error", result.error || "Failed to dispatch recovery link.");
-    }
-  };
-
   const handleExportCSV = () => {
     const headers = ["Full Name", "Email", "ID Number", "Role", "Program", "Section", "Year Level", "Created At"];
-    const rows = filteredProfiles.map((u) => [
+    const rows = profiles.map((u) => [
       `"${(u.full_name || "").replace(/"/g, '""')}"`,
       `"${(u.email || "").replace(/"/g, '""')}"`,
       `"${(u.student_or_faculty_id || "").replace(/"/g, '""')}"`,
@@ -491,15 +378,17 @@ export default function SuperAdminDashboard() {
       `"${(u.year_level || "").replace(/"/g, '""')}"`,
       `"${(u.created_at || "").replace(/"/g, '""')}"`
     ]);
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
+    const csvBody = "\uFEFF" + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
+    const blob = new Blob([csvBody], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.href = url;
     link.setAttribute("download", `FSUU_CCJE_User_Roster_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    showToast("success", `Exported ${filteredProfiles.length} user records to CSV.`);
+    URL.revokeObjectURL(url);
+    showToast("success", `Exported ${profiles.length} user records to CSV.`);
   };
 
   const handleRunRLSScan = async () => {
@@ -538,35 +427,6 @@ export default function SuperAdminDashboard() {
     setBroadcastMessage("");
     setIsBroadcastModalOpen(false);
   };
-
-  // Filter & Sort Profiles (100% Dynamic from Supabase)
-  const filteredProfiles = useMemo(() => {
-    return profiles
-      .filter((p) => {
-        const q = userSearch.toLowerCase();
-        const matchesSearch =
-          p.full_name?.toLowerCase().includes(q) ||
-          p.email?.toLowerCase().includes(q) ||
-          p.role?.toLowerCase().includes(q) ||
-          p.student_or_faculty_id?.toLowerCase().includes(q) ||
-          p.section?.toLowerCase().includes(q) ||
-          p.program?.toLowerCase().includes(q);
-
-        const matchesRole =
-          roleFilter === "all" ||
-          (roleFilter === "student" && (p.role === "student" || !p.role)) ||
-          (roleFilter === "instructor" && (p.role === "instructor" || p.role === "faculty")) ||
-          (roleFilter === "superadmin" && p.role === "superadmin");
-
-        return matchesSearch && matchesRole;
-      })
-      .sort((a, b) => {
-        if (sortBy === "name-asc") return (a.full_name || "").localeCompare(b.full_name || "");
-        if (sortBy === "name-desc") return (b.full_name || "").localeCompare(a.full_name || "");
-        if (sortBy === "role") return (a.role || "").localeCompare(b.role || "");
-        return new Date(b.created_at || 0) - new Date(a.created_at || 0);
-      });
-  }, [profiles, userSearch, roleFilter, sortBy]);
 
   // Analytics Chart 1: Real Role Distribution from Live Profiles
   const roleDistributionData = useMemo(() => {
@@ -867,8 +727,12 @@ export default function SuperAdminDashboard() {
               </div>
               {!isCompactSidebar && (
                 <div className="min-w-0 flex-1 truncate">
-                  <div className="text-xs font-bold text-white truncate font-serif">Root Administrator</div>
-                  <div className="text-[10px] text-[#C5A059] font-mono truncate">FSUU IT &amp; Data Center</div>
+                  <div className="text-xs font-bold text-white truncate font-serif">
+                    {currentAdmin.name || "Root Administrator"}
+                  </div>
+                  <div className="text-[10px] text-[#C5A059] font-mono truncate">
+                    {currentAdmin.email || "FSUU IT & Data Center"}
+                  </div>
                 </div>
               )}
             </div>
@@ -958,7 +822,7 @@ export default function SuperAdminDashboard() {
                 SA
               </div>
               <span className="text-xs font-semibold text-[#002D62] hidden md:inline truncate max-w-[160px]">
-                System Administrator
+                {currentAdmin.name || "System Administrator"}
               </span>
             </div>
           </div>
@@ -1441,366 +1305,19 @@ export default function SuperAdminDashboard() {
           )}
 
           {/* ========================================================= */}
-          {/* TAB 3: USER MANAGEMENT & ACCESS CONTROL                  */}
+          {/* TAB 3: USER MANAGEMENT & ACCESS CONTROL (100% DYNAMIC)   */}
           {/* ========================================================= */}
           {activeTab === "user-management" && (
-            <div className="space-y-4">
-              {/* Header & Main Actions Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#EAEAEA] pb-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-bold text-[#002D62] font-serif flex items-center gap-2">
-                      <Users className="h-5 w-5 text-[#C5A059]" />
-                      Identity &amp; Access Governance (IAM)
-                    </h2>
-                    <Badge className="bg-[#002D62] text-white text-[9.5px] font-mono">
-                      {profiles.length} Enlisted Users
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Provision student accounts, manage faculty privileges, and administer institutional security clearances.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleExportCSV}
-                    className="h-8 px-3 text-xs border-[#E5E5E5] text-[#002D62] font-semibold hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5 text-[#C5A059]" />
-                    <span>Export CSV</span>
-                  </Button>
-
-                  <Button
-                    size="sm"
-                    onClick={() => setIsAddUserModalOpen(true)}
-                    className="h-8 px-3 text-xs bg-[#002D62] hover:bg-[#001F44] text-white rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <UserPlus className="h-3.5 w-3.5 text-[#C5A059]" />
-                    <span>Provision User</span>
-                  </Button>
-                </div>
-              </div>
-
-              {/* Search, Filter, Sort & View Mode Strip */}
-              <div className="p-3 bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs space-y-3">
-                <div className="flex flex-col md:flex-row items-center justify-between gap-3">
-                  {/* Search Bar */}
-                  <div className="relative w-full md:w-80">
-                    <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
-                      placeholder="Search by name, email, or student ID..."
-                      className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-[#002D62] bg-[#F8FAFC]"
-                    />
-                    {userSearch && (
-                      <button
-                        onClick={() => setUserSearch("")}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Filters & View Switcher */}
-                  <div className="flex items-center gap-2 flex-wrap w-full md:w-auto justify-end">
-                    {/* Role Filter Pills */}
-                    <div className="flex items-center p-1 rounded-xl bg-slate-100 text-xs">
-                      {[
-                        { key: "all", label: "All" },
-                        { key: "student", label: "Students" },
-                        { key: "instructor", label: "Faculty" },
-                        { key: "superadmin", label: "SuperAdmins" }
-                      ].map((tab) => (
-                        <button
-                          key={tab.key}
-                          onClick={() => setRoleFilter(tab.key)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
-                            roleFilter === tab.key
-                              ? "bg-white text-[#002D62] font-bold shadow-xs"
-                              : "text-slate-600 hover:text-[#002D62]"
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Sort Dropdown */}
-                    <select
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value)}
-                      className="text-xs p-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-[#002D62]"
-                    >
-                      <option value="newest">Sort: Newest First</option>
-                      <option value="name-asc">Sort: Name (A-Z)</option>
-                      <option value="name-desc">Sort: Name (Z-A)</option>
-                      <option value="role">Sort: Role Hierarchy</option>
-                    </select>
-
-                    {/* View Switcher */}
-                    <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
-                      <button
-                        onClick={() => setViewMode("table")}
-                        className={`p-1.5 ${viewMode === "table" ? "bg-[#002D62] text-white" : "text-slate-500 hover:text-slate-900"} cursor-pointer`}
-                        title="Table View"
-                      >
-                        <List className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={() => setViewMode("cards")}
-                        className={`p-1.5 ${viewMode === "cards" ? "bg-[#002D62] text-white" : "text-slate-500 hover:text-slate-900"} cursor-pointer`}
-                        title="Card Grid View"
-                      >
-                        <LayoutGrid className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* User Content: Table View */}
-              {viewMode === "table" ? (
-                <Card className="bg-white border-[#E2E8F0] shadow-xs rounded-2xl overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-[#EAEAEA] bg-[#F8FAFC] text-[10px] text-[#002D62] font-bold uppercase tracking-wider font-mono">
-                          <th className="py-3 px-4">User Details</th>
-                          <th className="py-3 px-4">Identification</th>
-                          <th className="py-3 px-4">Program &amp; Section</th>
-                          <th className="py-3 px-4">Role Tier</th>
-                          <th className="py-3 px-4">Enlisted Date</th>
-                          <th className="py-3 px-4 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="text-xs text-slate-700 divide-y divide-[#F0F0F0]">
-                        {filteredProfiles.length === 0 ? (
-                          <tr>
-                            <td colSpan={6} className="py-12 text-center text-slate-500">
-                              <Users className="h-8 w-8 text-slate-300 mx-auto mb-2" />
-                              <div className="font-semibold text-slate-700">No registered users found</div>
-                              <p className="text-[11px] text-slate-400 mt-0.5">
-                                Try adjusting your search query or role filter.
-                              </p>
-                            </td>
-                          </tr>
-                        ) : (
-                          filteredProfiles.map((user) => {
-                            const isSuper = user.role === "superadmin";
-                            const isFaculty = user.role === "instructor" || user.role === "faculty";
-
-                            return (
-                              <tr key={user.id} className="hover:bg-slate-50/70 transition-colors">
-                                {/* Name & Email */}
-                                <td className="py-3 px-4">
-                                  <div className="flex items-center gap-2.5">
-                                    <div className="h-8 w-8 rounded-full bg-[#002D62] text-white flex items-center justify-center font-bold text-[10.5px] font-mono shrink-0">
-                                      {(user.full_name || "U")
-                                        .split(" ")
-                                        .map((n) => n[0])
-                                        .slice(0, 2)
-                                        .join("")}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="font-bold text-[#002D62] truncate">
-                                        {user.full_name || "Unnamed Account"}
-                                      </div>
-                                      <div className="text-[10.5px] text-slate-500 font-mono truncate">
-                                        {user.email || "No email recorded"}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </td>
-
-                                {/* Student/Faculty ID */}
-                                <td className="py-3 px-4 font-mono text-[11px] text-slate-700">
-                                  {user.student_or_faculty_id || "N/A"}
-                                </td>
-
-                                {/* Program & Section */}
-                                <td className="py-3 px-4">
-                                  <div className="text-xs text-slate-800 font-medium truncate">
-                                    {user.program || "BS Criminology"}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500 font-mono">
-                                    {user.section || "Section Alpha"} • {user.year_level || "4th Year"}
-                                  </div>
-                                </td>
-
-                                {/* Role Badge */}
-                                <td className="py-3 px-4">
-                                  {isSuper ? (
-                                    <Badge className="bg-[#001F44] text-[#C5A059] border border-[#C5A059]/30 text-[9.5px] font-mono font-bold flex items-center gap-1 w-fit">
-                                      <Shield className="h-3 w-3" /> SuperAdmin
-                                    </Badge>
-                                  ) : isFaculty ? (
-                                    <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9.5px] font-mono font-bold flex items-center gap-1 w-fit">
-                                      <Scale className="h-3 w-3" /> Faculty Instructor
-                                    </Badge>
-                                  ) : (
-                                    <Badge className="bg-slate-100 text-slate-700 border border-slate-200 text-[9.5px] font-mono flex items-center gap-1 w-fit">
-                                      <GraduationCap className="h-3 w-3" /> Student
-                                    </Badge>
-                                  )}
-                                </td>
-
-                                {/* Enlisted Timestamp */}
-                                <td className="py-3 px-4 text-[10.5px] text-slate-500 font-mono whitespace-nowrap">
-                                  {user.created_at
-                                    ? new Date(user.created_at).toLocaleDateString("en-PH", {
-                                        month: "short",
-                                        day: "numeric",
-                                        year: "numeric"
-                                      })
-                                    : "Prior Record"}
-                                </td>
-
-                                {/* Actions */}
-                                <td className="py-3 px-4 text-right">
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() => handleOpenEditUser(user)}
-                                      className="h-7 w-7 p-0 rounded-lg text-slate-600 hover:text-[#002D62] hover:bg-slate-100 cursor-pointer"
-                                      title="Edit User Profile"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </Button>
-
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() => handleOpenRoleChange(user)}
-                                      className="h-7 w-7 p-0 rounded-lg text-slate-600 hover:text-[#002D62] hover:bg-slate-100 cursor-pointer"
-                                      title="Reassign Security Role"
-                                    >
-                                      <ShieldCheck className="h-3.5 w-3.5 text-[#C5A059]" />
-                                    </Button>
-
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() => handleResetPassword(user)}
-                                      className="h-7 w-7 p-0 rounded-lg text-slate-600 hover:text-amber-600 hover:bg-amber-50 cursor-pointer"
-                                      title="Dispatch Password Recovery"
-                                    >
-                                      <Key className="h-3.5 w-3.5" />
-                                    </Button>
-
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() => handleOpenDelete(user)}
-                                      className="h-7 w-7 p-0 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                                      title="Permanently Delete User"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="p-3 border-t border-[#F0F0F0] text-right text-[11px] text-slate-500 font-mono">
-                    Showing {filteredProfiles.length} of {profiles.length} total entries
-                  </div>
-                </Card>
-              ) : (
-                /* User Content: Grid Cards View */
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {filteredProfiles.map((user) => {
-                    const isSuper = user.role === "superadmin";
-                    const isFaculty = user.role === "instructor" || user.role === "faculty";
-
-                    return (
-                      <Card
-                        key={user.id}
-                        className="p-4 bg-white border-[#E2E8F0] shadow-xs rounded-2xl hover:border-[#002D62]/40 transition-all flex flex-col justify-between space-y-3"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="h-9 w-9 rounded-full bg-[#002D62] text-white flex items-center justify-center font-bold text-xs font-mono shrink-0">
-                              {(user.full_name || "U")
-                                .split(" ")
-                                .map((n) => n[0])
-                                .slice(0, 2)
-                                .join("")}
-                            </div>
-                            <div className="min-w-0">
-                              <h4 className="font-bold text-xs text-[#002D62] truncate">
-                                {user.full_name || "Unnamed"}
-                              </h4>
-                              <p className="text-[10.5px] text-slate-500 font-mono truncate">
-                                {user.email || "No email"}
-                              </p>
-                            </div>
-                          </div>
-                          {isSuper ? (
-                            <Badge className="bg-[#001F44] text-[#C5A059] text-[9px] font-mono">SuperAdmin</Badge>
-                          ) : isFaculty ? (
-                            <Badge className="bg-emerald-100 text-emerald-800 text-[9px] font-mono">Faculty</Badge>
-                          ) : (
-                            <Badge className="bg-slate-100 text-slate-700 text-[9px] font-mono">Student</Badge>
-                          )}
-                        </div>
-
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-[11px] space-y-1 font-mono">
-                          <div className="text-slate-600 flex justify-between">
-                            <span>ID:</span> <span className="font-bold text-[#002D62]">{user.student_or_faculty_id || "N/A"}</span>
-                          </div>
-                          <div className="text-slate-600 flex justify-between">
-                            <span>Program:</span> <span className="truncate max-w-[150px]">{user.program || "BS Crim"}</span>
-                          </div>
-                          <div className="text-slate-600 flex justify-between">
-                            <span>Section:</span> <span>{user.section || "Alpha"}</span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleOpenRoleChange(user)}
-                            className="h-7 text-[10.5px] px-2 cursor-pointer"
-                          >
-                            Role
-                          </Button>
-                          <div className="flex items-center gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleOpenEditUser(user)}
-                              className="h-7 w-7 p-0 cursor-pointer"
-                            >
-                              <Pencil className="h-3 w-3" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleOpenDelete(user)}
-                              className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </Button>
-                          </div>
-                        </div>
-                      </Card>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <SuperAdminUserManagement
+              profiles={profiles}
+              authSynced={authSynced}
+              hasLiveAuthSession={hasLiveAuthSession}
+              currentAdmin={currentAdmin}
+              isLoading={isLoading}
+              onRefresh={loadData}
+              onNotify={showToast}
+              onSignOut={handleLogout}
+            />
           )}
 
           {/* ========================================================= */}
@@ -2037,371 +1554,10 @@ export default function SuperAdminDashboard() {
       </div>
 
       {/* ========================================================= */}
-      {/* 3. MODALS & INSTITUTIONAL DIALOGS                        */}
+      {/* 3. SYSTEM DIALOGS                                         */}
       {/* ========================================================= */}
 
-      {/* MODAL 1: ADD USER PROVISIONING */}
-      <Dialog open={isAddUserModalOpen} onOpenChange={setIsAddUserModalOpen}>
-        <DialogContent className="sm:max-w-lg bg-white text-[#1E293B] border-[#E2E8F0] rounded-2xl p-6">
-          <DialogHeader>
-            <div className="flex items-center gap-2 mb-1">
-              <Badge className="bg-[#002D62] text-white text-[10px] font-mono">IAM Provisioning</Badge>
-            </div>
-            <DialogTitle className="text-xl font-bold text-[#002D62] font-serif">
-              Provision New User Account
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Create an institutional account for a Criminology student, faculty instructor, or administrator.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleCreateUser} className="space-y-3.5 py-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Full Legal Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Juan P. Dela Cruz"
-                  value={newUserForm.fullName}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, fullName: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">University Email *</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="e.g. jdelacruz@urios.edu.ph"
-                  value={newUserForm.email}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Student / Faculty ID Number</label>
-                <input
-                  type="text"
-                  placeholder="2210000**** (e.g. 22100001903)"
-                  value={newUserForm.studentOrFacultyId}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, studentOrFacultyId: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Assigned Security Role *</label>
-                <select
-                  value={newUserForm.role}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-[#002D62]"
-                >
-                  <option value="student">Student (Learner Dashboard)</option>
-                  <option value="instructor">Faculty Instructor (CMS &amp; Bench Rulings)</option>
-                  <option value="superadmin">SuperAdmin (Level 0 Root Access)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Academic Program</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Bachelor of Science in Criminology"
-                  value={newUserForm.program}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, program: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Assigned Section</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Section Alpha"
-                  value={newUserForm.section}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, section: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-bold text-[#002D62]">Initial Temporary Password</label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setNewUserForm({
-                      ...newUserForm,
-                      password: `Ur10s_${Math.random().toString(36).slice(-6)}!`
-                    })
-                  }
-                  className="text-[10px] text-[#C5A059] font-bold hover:underline cursor-pointer"
-                >
-                  Auto-Generate
-                </button>
-              </div>
-              <input
-                type="text"
-                placeholder="Leave blank for institutional default (Ur10s2026!)"
-                value={newUserForm.password}
-                onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                className="w-full p-2.5 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-[#002D62]"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setIsAddUserModalOpen(false)}
-                className="text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isSubmitting}
-                className="bg-[#002D62] hover:bg-[#001F44] text-white text-xs font-semibold px-4 cursor-pointer"
-              >
-                {isSubmitting ? "Provisioning..." : "Provision Account"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* MODAL 2: EDIT USER */}
-      <Dialog open={isEditUserModalOpen} onOpenChange={setIsEditUserModalOpen}>
-        <DialogContent className="sm:max-w-lg bg-white text-[#1E293B] border-[#E2E8F0] rounded-2xl p-6">
-          <DialogHeader>
-            <div className="flex items-center gap-2 mb-1">
-              <Badge className="bg-[#002D62] text-white text-[10px] font-mono">Profile Modification</Badge>
-            </div>
-            <DialogTitle className="text-xl font-bold text-[#002D62] font-serif">
-              Edit Account: {selectedUser?.full_name}
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Update institutional metadata, assigned section, or clearance.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleSaveEditUser} className="space-y-3.5 py-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Full Legal Name</label>
-                <input
-                  type="text"
-                  required
-                  value={editUserForm.fullName}
-                  onChange={(e) => setEditUserForm({ ...editUserForm, fullName: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">University Email</label>
-                <input
-                  type="email"
-                  required
-                  value={editUserForm.email}
-                  onChange={(e) => setEditUserForm({ ...editUserForm, email: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Identification Number</label>
-                <input
-                  type="text"
-                  value={editUserForm.studentOrFacultyId}
-                  onChange={(e) => setEditUserForm({ ...editUserForm, studentOrFacultyId: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Security Role</label>
-                <select
-                  value={editUserForm.role}
-                  onChange={(e) => setEditUserForm({ ...editUserForm, role: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-[#002D62]"
-                >
-                  <option value="student">Student</option>
-                  <option value="instructor">Faculty Instructor</option>
-                  <option value="superadmin">SuperAdmin</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Academic Program</label>
-                <input
-                  type="text"
-                  value={editUserForm.program}
-                  onChange={(e) => setEditUserForm({ ...editUserForm, program: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-[#002D62] block mb-1">Section</label>
-                <input
-                  type="text"
-                  value={editUserForm.section}
-                  onChange={(e) => setEditUserForm({ ...editUserForm, section: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#002D62]"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setIsEditUserModalOpen(false)}
-                className="text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isSubmitting}
-                className="bg-[#002D62] hover:bg-[#001F44] text-white text-xs font-semibold px-4 cursor-pointer"
-              >
-                {isSubmitting ? "Saving..." : "Save Changes"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* MODAL 3: REASSIGN ROLE */}
-      <Dialog open={isRoleModalOpen} onOpenChange={setIsRoleModalOpen}>
-        <DialogContent className="sm:max-w-md bg-white text-[#1E293B] border-[#E2E8F0] rounded-2xl p-6">
-          <DialogHeader>
-            <div className="flex items-center gap-2 mb-1">
-              <Badge className="bg-[#002D62] text-white text-[10px] font-mono">IAM Role Assignment</Badge>
-            </div>
-            <DialogTitle className="text-xl font-bold text-[#002D62] font-serif">
-              Reassign Security Role Tier
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Modify permissions and access tier for <strong className="text-[#002D62]">{selectedUser?.full_name}</strong>.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2 text-xs">
-            <div>
-              <label className="text-xs font-bold text-[#002D62] block mb-1">Select Target Clearance:</label>
-              <select
-                value={targetRole}
-                onChange={(e) => setTargetRole(e.target.value)}
-                className="w-full p-2.5 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-[#002D62]"
-              >
-                <option value="student">Student (Standard Learner Portal)</option>
-                <option value="instructor">Faculty Instructor (CMS &amp; Bench Rulings)</option>
-                <option value="superadmin">SuperAdmin (Level 0 Root Access)</option>
-              </select>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-              <div className="text-[11px] font-bold text-[#002D62]">Clearance Implications:</div>
-              <p className="text-[11px] text-slate-600 leading-relaxed">
-                {targetRole === "superadmin"
-                  ? "Grants root governance: full access to database RLS, system telemetry, audit trail, and user provisioning."
-                  : targetRole === "instructor"
-                  ? "Grants faculty portal access: manage CJEP curriculums, grade forensic lab submissions, and publish syllabi."
-                  : "Standard student role: view lesson materials, launch virtual lab environments, and submit forensic evidence."}
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setIsRoleModalOpen(false)}
-                className="text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={isSubmitting}
-                onClick={handleConfirmRoleChange}
-                className="bg-[#002D62] hover:bg-[#001F44] text-white text-xs font-semibold px-4 cursor-pointer"
-              >
-                {isSubmitting ? "Updating..." : "Confirm Role Reassignment"}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* MODAL 4: DELETE USER */}
-      <Dialog open={isDeleteModalOpen} onOpenChange={setIsDeleteModalOpen}>
-        <DialogContent className="sm:max-w-md bg-white text-[#1E293B] border-[#E2E8F0] rounded-2xl p-6">
-          <DialogHeader>
-            <div className="flex items-center gap-2 mb-1">
-              <Badge className="bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-mono">
-                Irreversible Action
-              </Badge>
-            </div>
-            <DialogTitle className="text-xl font-bold text-rose-700 font-serif">
-              Permanently Delete Account?
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              This will remove the account profile and access permissions for{" "}
-              <strong className="text-slate-800">{selectedUser?.full_name}</strong> ({selectedUser?.email || "No email"}).
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 my-2">
-            <p>
-              <strong>Security Notice:</strong> Deleting this account will immediately revoke all dashboard permissions and unlink any student/faculty activity logs from the active directory.
-            </p>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsDeleteModalOpen(false)}
-              className="text-xs"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={isSubmitting}
-              onClick={handleConfirmDelete}
-              className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-4 cursor-pointer"
-            >
-              {isSubmitting ? "Deleting..." : "Permanently Delete"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* MODAL 5: MAINTENANCE MODE CONFIRMATION */}
+      {/* MODAL: MAINTENANCE MODE CONFIRMATION */}
       <Dialog open={isMaintenanceConfirmOpen} onOpenChange={setIsMaintenanceConfirmOpen}>
         <DialogContent className="sm:max-w-md bg-white text-[#1E293B] border-[#E2E8F0] rounded-2xl p-6">
           <DialogHeader>

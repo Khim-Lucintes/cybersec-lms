@@ -80,6 +80,7 @@ import {
   ACTIVITY_TYPES,
   ALL_ACTIVITY_TYPE_IDS,
   getAllStudentAttempts,
+  syncStudentAttemptsFromCloud,
   getLessonAssessment,
   fetchAllLessonAssessments,
   subscribeToLessonAssessments,
@@ -725,6 +726,31 @@ export default function StudentDashboard() {
   }, []);
 
   const studentAssessmentUserId = currentUser?.id || userProfile.id || "guest-student";
+
+  // Immediately pull this student's cloud assessment attempts from Supabase on login/session load
+  useEffect(() => {
+    if (!studentAssessmentUserId || studentAssessmentUserId === "guest-student") return undefined;
+    let active = true;
+    syncStudentAttemptsFromCloud(studentAssessmentUserId).then(() => {
+      if (active) setLessonAssessmentTick((prev) => prev + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [studentAssessmentUserId]);
+
+  // Keep dbGrades (Classwork 40% + Final GPA) live whenever assessment scores change
+  useEffect(() => {
+    if (!currentUser?.id || lessonAssessmentTick === 0) return undefined;
+    let active = true;
+    getStudentGrades(currentUser.id).then((g) => {
+      if (active && g) setDbGrades(g);
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, lessonAssessmentTick]);
+
   const allLessonAttempts = useMemo(() => {
     void lessonAssessmentTick;
     return getAllStudentAttempts(studentAssessmentUserId);
@@ -830,7 +856,7 @@ export default function StudentDashboard() {
   // Dynamic Grade Computation (Section VIII OBE Formula: 60% Summative + 40% Classwork)
   const dynamicGrades = useMemo(() => {
     const raw = dbGrades || {};
-    const classworkMean = Number(raw.classwork || 88);
+    const classworkMean = Number(raw.classwork ?? 0);
     const hasExamScores = Boolean(Number(raw.midterms || 0) > 0 || Number(raw.finals || 0) > 0);
 
     // In OBE academic portals, when semester exams are not yet submitted by faculty,
@@ -1699,9 +1725,11 @@ export default function StudentDashboard() {
                 );
               })()}
 
-              {/* SECTION: FORENSIC TERMINAL SANDBOX (STUDENT + MISSIONS + PLAYGROUND) */}
+              {/* SECTION: FORENSIC TERMINAL SANDBOX (SIMULATIONS + GUIDE + MISSIONS + PLAYGROUND) */}
               {navSection === "forensic-sandbox" && (
                 <ForensicTerminalSandbox
+                  userId={studentAssessmentUserId}
+                  studentName={userProfile.name || "Criminology Student"}
                   onAwardXP={handleAwardSandboxXP}
                   onAwardBadge={(badgeName) => {
                     setPracticumNotice(`🎉 Forensic Badge Unlocked: ${badgeName}!`);
@@ -1714,6 +1742,8 @@ export default function StudentDashboard() {
               {navSection === "terminal-playground" && (
                 <ForensicTerminalSandbox
                   defaultTab="playground"
+                  userId={studentAssessmentUserId}
+                  studentName={userProfile.name || "Criminology Student"}
                   onAwardXP={handleAwardSandboxXP}
                   onAwardBadge={(badgeName) => {
                     setPracticumNotice(`🎉 Forensic Badge Unlocked: ${badgeName}!`);

@@ -257,6 +257,7 @@ export default function LessonAssessmentsManager({
   const [isSavingCourseItem, setIsSavingCourseItem] = useState(false);
   const [selectedLessonIds, setSelectedLessonIds] = useState([]);
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
+  const [bulkEditModal, setBulkEditModal] = useState(null); // null | { section_id: "", lockAction: "keep", hideAction: "keep" }
   const [hiddenMapTick, setHiddenMapTick] = useState(0);
 
   const flashNotice = (type, text) => {
@@ -526,42 +527,7 @@ export default function LessonAssessmentsManager({
     }
   };
 
-  const handleToggleLockLesson = async (les) => {
-    const nextLocked = !les.is_locked;
-    const { error } = await supabase
-      .from("course_lessons")
-      .update({ is_locked: nextLocked })
-      .eq("id", les.id);
-    if (error) {
-      flashNotice("error", `Could not update lock state: ${error.message}`);
-      return;
-    }
-    await refreshCourseTables();
-    broadcastCourseContentUpdate({ type: "lesson-lock", id: les.id });
-    flashNotice("success", nextLocked ? `Locked "${les.title}".` : `Unlocked "${les.title}".`);
-  };
-
-  const handleToggleHideLesson = async (les) => {
-    const nextHidden = !les.is_hidden;
-    const { error } = await supabase
-      .from("course_lessons")
-      .update({ is_hidden: nextHidden })
-      .eq("id", les.id);
-    if (error && !String(error.message || "").toLowerCase().includes("is_hidden")) {
-      flashNotice("error", `Could not update visibility: ${error.message}`);
-      return;
-    }
-    setLessonsHiddenLocal([les.id], nextHidden);
-    setHiddenMapTick((t) => t + 1);
-    await refreshCourseTables();
-    broadcastCourseContentUpdate({ type: "lesson-hide", id: les.id });
-    flashNotice(
-      "success",
-      nextHidden ? `Hidden "${les.title}" from students.` : `"${les.title}" is now visible to students.`
-    );
-  };
-
-  // --- BULK SELECTION & BATCH LOCK / UNLOCK / HIDE / SHOW ---
+  // --- BULK SELECTION & BATCH EDIT / LOCK / UNLOCK / HIDE / SHOW / DELETE ---
   const toggleSelectLesson = (lessonId) => {
     setSelectedLessonIds((prev) =>
       prev.includes(lessonId) ? prev.filter((id) => id !== lessonId) : [...prev, lessonId]
@@ -577,6 +543,69 @@ export default function LessonAssessmentsManager({
         ? prev.filter((id) => !chapterIds.includes(id))
         : Array.from(new Set([...prev, ...chapterIds]))
     );
+  };
+
+  const handleSaveBulkEdit = async () => {
+    if (!bulkEditModal || selectedLessonIds.length === 0) return;
+    const { section_id, lockAction, hideAction } = bulkEditModal;
+    if (!section_id && lockAction === "keep" && hideAction === "keep") {
+      setBulkEditModal(null);
+      return;
+    }
+
+    setIsBulkUpdating(true);
+    try {
+      const dbUpdates = {};
+      if (section_id) {
+        dbUpdates.section_id = section_id;
+        dbUpdates.lesson_ref = null; // Clear cross-chapter parent nesting cleanly
+      }
+      if (lockAction === "lock") dbUpdates.is_locked = true;
+      if (lockAction === "unlock") dbUpdates.is_locked = false;
+      if (hideAction === "hide") dbUpdates.is_hidden = true;
+      if (hideAction === "show") dbUpdates.is_hidden = false;
+
+      if (Object.keys(dbUpdates).length > 0) {
+        let { error } = await supabase
+          .from("course_lessons")
+          .update(dbUpdates)
+          .in("id", selectedLessonIds);
+
+        // Graceful fallback if optional is_hidden column is not yet added in Supabase
+        if (error && String(error.message || "").toLowerCase().includes("is_hidden")) {
+          const fallbackUpdates = { ...dbUpdates };
+          delete fallbackUpdates.is_hidden;
+          if (Object.keys(fallbackUpdates).length > 0) {
+            const fallback = await supabase
+              .from("course_lessons")
+              .update(fallbackUpdates)
+              .in("id", selectedLessonIds);
+            error = fallback.error;
+          } else {
+            error = null;
+          }
+        }
+
+        if (error) {
+          flashNotice("error", `Batch edit failed: ${error.message}`);
+          return;
+        }
+      }
+
+      if (hideAction === "hide" || hideAction === "show") {
+        setLessonsHiddenLocal(selectedLessonIds, hideAction === "hide");
+        setHiddenMapTick((t) => t + 1);
+      }
+
+      const count = selectedLessonIds.length;
+      setBulkEditModal(null);
+      setSelectedLessonIds([]);
+      await refreshCourseTables();
+      broadcastCourseContentUpdate({ type: "lesson-bulk-edit" });
+      flashNotice("success", `Updated ${count} selected ${count === 1 ? "lesson" : "lessons"}.`);
+    } finally {
+      setIsBulkUpdating(false);
+    }
   };
 
   const handleBulkLock = async (shouldLock) => {
@@ -635,27 +664,41 @@ export default function LessonAssessmentsManager({
     }
   };
 
-  const handleDeleteLesson = async (les) => {
-    const childSubLessons = lessonsData.filter((l) => getParentLessonId(l) === les.id);
+  const handleBulkDeleteLessons = async () => {
+    if (selectedLessonIds.length === 0) return;
+    const childSubLessons = lessonsData.filter(
+      (l) => selectedLessonIds.includes(getParentLessonId(l)) && !selectedLessonIds.includes(l.id)
+    );
+    const idsToDelete = Array.from(
+      new Set([...selectedLessonIds, ...childSubLessons.map((c) => c.id)])
+    );
     const confirmMsg =
       childSubLessons.length > 0
-        ? `Delete "${les.title}" along with its ${childSubLessons.length} sub-section(s) and assessments?`
-        : `Delete "${les.title}" and its assessment activities?`;
+        ? `Delete ${selectedLessonIds.length} selected lesson(s) along with ${childSubLessons.length} nested sub-lesson(s) and their assessments?`
+        : `Delete ${selectedLessonIds.length} selected ${selectedLessonIds.length === 1 ? "lesson" : "lessons"} and their assessment activities?`;
     if (!confirm(confirmMsg)) return;
 
-    const idsToDelete = [les.id, ...childSubLessons.map((c) => c.id)];
-    const { error } = await supabase.from("course_lessons").delete().in("id", idsToDelete);
-    if (error) {
-      flashNotice("error", `Could not delete lesson: ${error.message}`);
-      return;
+    setIsBulkUpdating(true);
+    try {
+      const { error } = await supabase.from("course_lessons").delete().in("id", idsToDelete);
+      if (error) {
+        flashNotice("error", `Could not delete selected lessons: ${error.message}`);
+        return;
+      }
+      idsToDelete.forEach((id) => deleteHiddenLessonLocal(id));
+      setHiddenMapTick((t) => t + 1);
+      setSelectedLessonIds([]);
+      await Promise.all(idsToDelete.map((id) => resetCustomLessonAssessment(id)));
+      setCustomMap(getCustomLessonAssessments());
+      await refreshCourseTables();
+      broadcastCourseContentUpdate({ type: "lesson-bulk-deleted" });
+      flashNotice(
+        "success",
+        `Deleted ${idsToDelete.length} ${idsToDelete.length === 1 ? "lesson" : "lessons"}.`
+      );
+    } finally {
+      setIsBulkUpdating(false);
     }
-    idsToDelete.forEach((id) => deleteHiddenLessonLocal(id));
-    setSelectedLessonIds((prev) => prev.filter((id) => !idsToDelete.includes(id)));
-    await Promise.all(idsToDelete.map((id) => resetCustomLessonAssessment(id)));
-    setCustomMap(getCustomLessonAssessments());
-    await refreshCourseTables();
-    broadcastCourseContentUpdate({ type: "lesson-deleted", id: les.id });
-    flashNotice("success", `Deleted "${les.title}".`);
   };
 
   // Load real Supabase course_sections & course_lessons + cloud assessments + student attempts
@@ -849,6 +892,22 @@ export default function LessonAssessmentsManager({
     chapters.forEach((c) => c.lessons.forEach((l) => map.set(l.key, l)));
     return map;
   }, [chapters]);
+
+  const handleOpenBulkEdit = () => {
+    if (selectedLessonIds.length === 0) return;
+    if (selectedLessonIds.length === 1) {
+      const target = flatLessonMap.get(selectedLessonIds[0]);
+      if (target) {
+        openEditLessonModal(target);
+      }
+      return;
+    }
+    setBulkEditModal({
+      section_id: "",
+      lockAction: "keep",
+      hideAction: "keep"
+    });
+  };
 
   const firstChapterId = chapters[0]?.id || null;
 
@@ -2458,66 +2517,113 @@ export default function LessonAssessmentsManager({
         </div>
       )}
 
-      {/* Bulk Action Bar (Lock / Unlock / Hide / Show Selected Lessons at Once) */}
-      {topTab === "chapters" && selectedLessonIds.length > 0 && (
-        <div className="sticky top-16 z-30 px-4 py-3 rounded-2xl bg-[#002D62] text-white shadow-md flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-xs font-semibold">
-            <span className="h-6 min-w-6 px-2 rounded-full bg-white text-[#002D62] font-mono font-bold flex items-center justify-center">
-              {selectedLessonIds.length}
-            </span>
-            <span>
-              {selectedLessonIds.length === 1 ? "lesson selected" : "lessons selected"}
-            </span>
-          </div>
+      {/* Bulk Action Bar (Edit / Sub / Lock / Unlock / Hide / Show Selected Lessons at Once) */}
+      {topTab === "chapters" && selectedLessonIds.length > 0 && (() => {
+        const singleSelectedLesson =
+          selectedLessonIds.length === 1 ? flatLessonMap.get(selectedLessonIds[0]) : null;
+        const isSingleSubLesson = Boolean(singleSelectedLesson?.parentLessonId);
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={isBulkUpdating}
-              onClick={() => handleBulkLock(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <Lock className="h-3.5 w-3.5" />
-              <span>Lock</span>
-            </button>
-            <button
-              type="button"
-              disabled={isBulkUpdating}
-              onClick={() => handleBulkLock(false)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <Unlock className="h-3.5 w-3.5" />
-              <span>Unlock</span>
-            </button>
-            <button
-              type="button"
-              disabled={isBulkUpdating}
-              onClick={() => handleBulkHide(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <EyeOff className="h-3.5 w-3.5" />
-              <span>Hide</span>
-            </button>
-            <button
-              type="button"
-              disabled={isBulkUpdating}
-              onClick={() => handleBulkHide(false)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              <span>Show</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedLessonIds([])}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white text-[#002D62] hover:bg-slate-100 text-xs font-bold transition-colors cursor-pointer ml-1"
-            >
-              <X className="h-3.5 w-3.5" />
-              <span>Clear</span>
-            </button>
+        return (
+          <div className="sticky top-16 z-30 px-4 py-3 rounded-2xl bg-[#002D62] text-white shadow-md flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs font-semibold">
+              <span className="h-6 min-w-6 px-2 rounded-full bg-white text-[#002D62] font-mono font-bold flex items-center justify-center">
+                {selectedLessonIds.length}
+              </span>
+              <span>
+                {selectedLessonIds.length === 1
+                  ? isSingleSubLesson
+                    ? "sub-lesson selected"
+                    : "lesson selected"
+                  : "lessons selected"}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isBulkUpdating}
+                onClick={handleOpenBulkEdit}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white text-[#002D62] hover:bg-slate-100 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Edit2 className="h-3.5 w-3.5" />
+                <span>
+                  {selectedLessonIds.length === 1
+                    ? isSingleSubLesson
+                      ? "Edit Sub-Lesson"
+                      : "Edit Lesson"
+                    : "Edit Selected"}
+                </span>
+              </button>
+              {singleSelectedLesson && !isSingleSubLesson && (
+                <button
+                  type="button"
+                  disabled={isBulkUpdating}
+                  onClick={() =>
+                    openAddLessonModal(singleSelectedLesson.section_id, singleSelectedLesson.id)
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Sub</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isBulkUpdating}
+                onClick={() => handleBulkLock(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Lock</span>
+              </button>
+              <button
+                type="button"
+                disabled={isBulkUpdating}
+                onClick={() => handleBulkLock(false)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Unlock className="h-3.5 w-3.5" />
+                <span>Unlock</span>
+              </button>
+              <button
+                type="button"
+                disabled={isBulkUpdating}
+                onClick={() => handleBulkHide(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+                <span>Hide</span>
+              </button>
+              <button
+                type="button"
+                disabled={isBulkUpdating}
+                onClick={() => handleBulkHide(false)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Show</span>
+              </button>
+              <button
+                type="button"
+                disabled={isBulkUpdating}
+                onClick={handleBulkDeleteLessons}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/85 hover:bg-rose-600 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedLessonIds([])}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white text-[#002D62] hover:bg-slate-100 text-xs font-bold transition-colors cursor-pointer ml-1"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Clear</span>
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* =====================================================================
           TAB 1: CHAPTER CARDS WITH EXPANDABLE LESSON ASSESSMENT TABLES
@@ -2888,54 +2994,6 @@ export default function LessonAssessmentsManager({
                                           className="p-1 rounded-lg text-slate-400 hover:text-[#002D62] hover:bg-slate-100 disabled:opacity-25 cursor-pointer disabled:cursor-default"
                                         >
                                           <ChevronDown className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          title={les.is_hidden ? "Show lesson to students" : "Hide lesson from students"}
-                                          onClick={() => handleToggleHideLesson(les)}
-                                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                            les.is_hidden
-                                              ? "text-amber-600 bg-amber-50 hover:bg-amber-100"
-                                              : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                                          }`}
-                                        >
-                                          {les.is_hidden ? (
-                                            <EyeOff className="h-3.5 w-3.5" />
-                                          ) : (
-                                            <Eye className="h-3.5 w-3.5" />
-                                          )}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          title={les.is_locked ? "Unlock lesson" : "Lock lesson"}
-                                          onClick={() => handleToggleLockLesson(les)}
-                                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                            les.is_locked
-                                              ? "text-rose-500 bg-rose-50 hover:bg-rose-100"
-                                              : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                                          }`}
-                                        >
-                                          {les.is_locked ? (
-                                            <Lock className="h-3.5 w-3.5" />
-                                          ) : (
-                                            <Unlock className="h-3.5 w-3.5" />
-                                          )}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          title="Edit lesson details"
-                                          onClick={() => openEditLessonModal(les)}
-                                          className="p-1.5 rounded-lg text-slate-400 hover:text-[#002D62] hover:bg-blue-50 transition-colors cursor-pointer"
-                                        >
-                                          <Edit2 className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          title="Delete lesson"
-                                          onClick={() => handleDeleteLesson(les)}
-                                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                                        >
-                                          <Trash2 className="h-3.5 w-3.5" />
                                         </button>
                                       </div>
                                     </td>
@@ -3542,6 +3600,146 @@ export default function LessonAssessmentsManager({
                 className="h-9 px-5 text-xs font-semibold rounded-full bg-[#002D62] hover:bg-[#001F44] text-white cursor-pointer"
               >
                 {isSavingCourseItem ? "Saving..." : lessonModal.id ? "Update Lesson" : "Save Lesson"}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+      {/* MODAL 3: BATCH EDIT MULTIPLE SELECTED LESSONS */}
+      {bulkEditModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => !isBulkUpdating && setBulkEditModal(null)}
+        >
+          <Card
+            className="w-full max-w-xl bg-white border border-slate-200 rounded-2xl shadow-xl p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <h2 className="text-base font-bold text-[#002D62] font-serif">
+                  Edit Selected Lessons ({selectedLessonIds.length})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Apply batch updates below, or click any lesson to edit its full topic and discussion.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBulkEditModal(null)}
+                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Batch Settings */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-3 space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">Move to Chapter</label>
+                <select
+                  value={bulkEditModal.section_id}
+                  onChange={(e) =>
+                    setBulkEditModal((prev) => ({ ...prev, section_id: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#002D62]"
+                >
+                  <option value="">Keep current chapter</option>
+                  {sectionsData.map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      {sec.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-3 md:col-span-1">
+                <label className="text-xs font-semibold text-slate-700">Lock Status</label>
+                <select
+                  value={bulkEditModal.lockAction}
+                  onChange={(e) =>
+                    setBulkEditModal((prev) => ({ ...prev, lockAction: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#002D62]"
+                >
+                  <option value="keep">Keep current</option>
+                  <option value="lock">Lock all selected</option>
+                  <option value="unlock">Unlock all selected</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-3 md:col-span-2">
+                <label className="text-xs font-semibold text-slate-700">Student Visibility</label>
+                <select
+                  value={bulkEditModal.hideAction}
+                  onChange={(e) =>
+                    setBulkEditModal((prev) => ({ ...prev, hideAction: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#002D62]"
+                >
+                  <option value="keep">Keep current</option>
+                  <option value="hide">Hide all from students</option>
+                  <option value="show">Show all to students</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Individual Quick-Edit List */}
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Edit Individual Lesson Details
+              </div>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                {selectedLessonIds.map((id) => {
+                  const les = flatLessonMap.get(id);
+                  if (!les) return null;
+                  return (
+                    <div
+                      key={id}
+                      className="px-3 py-2 rounded-xl bg-[#F8FAFD] border border-slate-200/70 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 truncate">{les.title}</div>
+                        <div className="text-[10.5px] text-slate-400 truncate">
+                          {les.sectionTitle}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkEditModal(null);
+                          openEditLessonModal(les);
+                        }}
+                        className="px-3 py-1 rounded-full bg-[#002D62]/10 hover:bg-[#002D62] text-[#002D62] hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Edit2 className="h-3 w-3" />
+                        <span>Edit</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isBulkUpdating}
+                onClick={() => setBulkEditModal(null)}
+                className="h-9 px-4 text-xs rounded-full border-slate-200 cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isBulkUpdating}
+                onClick={handleSaveBulkEdit}
+                className="h-9 px-5 text-xs font-semibold rounded-full bg-[#002D62] hover:bg-[#001F44] text-white cursor-pointer"
+              >
+                {isBulkUpdating ? "Applying..." : "Apply Batch Changes"}
               </Button>
             </div>
           </Card>

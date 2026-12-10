@@ -74,11 +74,15 @@ import {
   gradePracticumSubmission,
   subscribeToPracticumUpdates
 } from "@/lib/practicumService";
-import { getCohortRoster } from "@/lib/rosterService";
+import { getCohortRoster, saveStudentExamGrades } from "@/lib/rosterService";
 import { getAuditLogs } from "@/lib/superAdminService";
 import { supabase, getAuthRedirectUrl } from "@/lib/supabaseClient";
 import CaseMissionsManager from "@/components/CaseMissionsManager";
 import LessonAssessmentsManager from "@/components/LessonAssessmentsManager";
+import FacultyUserGradingHub from "@/components/FacultyUserGradingHub";
+import AdminProfileSettings from "@/components/AdminProfileSettings";
+import AdminOverviewDashboard from "@/components/AdminOverviewDashboard";
+import { subscribeToLessonAssessments } from "@/lib/lessonAssessmentsService";
 import { subscribeToMaintenanceStatus } from "@/lib/maintenanceService";
 
 // Shadcn UI Components
@@ -181,24 +185,42 @@ export default function AdminDashboard() {
             }
           }
 
-          // Fetch live profile from Supabase profiles table
+          // Fetch live profile for the signed-in admin/faculty from Supabase profiles table
           try {
-            const { data: dbProf } = await supabase
-              .from("profiles")
-              .select("*")
-              .or("role.eq.instructor,email.eq.faculty@urios.edu.ph")
-              .limit(1)
-              .single();
+            let dbProf = null;
+            if (session?.user?.id) {
+              const { data } = await supabase
+                .from("profiles")
+                .select("*")
+                .eq("id", session.user.id)
+                .maybeSingle();
+              dbProf = data || null;
+            }
+            if (!dbProf) {
+              const { data } = await supabase
+                .from("profiles")
+                .select("*")
+                .or("role.eq.instructor,email.eq.faculty@urios.edu.ph")
+                .limit(1)
+                .maybeSingle();
+              dbProf = data || null;
+            }
 
             if (dbProf?.full_name) {
               const cleanName = dbProf.full_name.trim().replace(/^Mr\.(?=[A-Za-z])/, "Mr. ");
               setFacultyProfile({
                 name: cleanName,
                 title: dbProf.year_level || "Dean / Lead Instructor",
-                institution: "Father Saturnino Urios University",
-                email: dbProf.email || "faculty@urios.edu.ph",
+                institution: dbProf.program || "Father Saturnino Urios University",
+                email: dbProf.email || session?.user?.email || "faculty@urios.edu.ph",
                 facultyId: dbProf.student_or_faculty_id || "FAC-2026-001"
               });
+            } else if (session?.user?.email) {
+              setFacultyProfile((prev) => ({
+                ...prev,
+                name: session.user.user_metadata?.full_name || session.user.email.split("@")[0],
+                email: session.user.email
+              }));
             }
           } catch (profErr) {
             console.warn("Faculty profile load notice:", profErr);
@@ -417,16 +439,15 @@ export default function AdminDashboard() {
   });
 
   const handleSaveStudentGrades = async () => {
-    if (!editingStudentGrades || !editingStudentGrades.grades?.id) return;
+    if (!editingStudentGrades) return;
     setIsSubmittingStudentGrades(true);
     try {
-      await supabase.from('grading_records').update({
-        prelim_exam: editGradesForm.prelims,
-        midterm_exam: editGradesForm.midterms,
-        semi_final_exam: editGradesForm.semiFinals,
-        final_exam: editGradesForm.finals
-      }).eq('id', editingStudentGrades.grades.id);
-      
+      await saveStudentExamGrades(
+        editingStudentGrades.uuid,
+        editGradesForm,
+        editingStudentGrades.grades?.id || null
+      );
+
       // Refresh roster
       const roster = await getCohortRoster();
       setCohortRoster(roster);
@@ -873,15 +894,41 @@ export default function AdminDashboard() {
       }
     };
 
+    const unsubscribeAssessments = subscribeToLessonAssessments(() => {
+      getCohortRoster().then((roster) => {
+        setCohortRoster(roster);
+      });
+    });
+
     window.addEventListener("cdi409_case_topics_updated", handleTopicsUpdate);
     window.addEventListener("cdi409_curriculum_updated", handleCurriculumUpdate);
 
     return () => {
       unsubscribe();
+      unsubscribeAssessments();
       window.removeEventListener("cdi409_case_topics_updated", handleTopicsUpdate);
       window.removeEventListener("cdi409_curriculum_updated", handleCurriculumUpdate);
     };
   }, []);
+
+  // Re-fetch live cohort roster & dynamic Classwork (40%) whenever opening Overview / User Management / Gradebook / CHED Transmittal
+  useEffect(() => {
+    if (
+      activeSection !== "overview" &&
+      activeSection !== "students" &&
+      activeSection !== "grade-curve" &&
+      activeSection !== "ched-transmittal"
+    ) {
+      return undefined;
+    }
+    let active = true;
+    getCohortRoster().then((roster) => {
+      if (active) setCohortRoster(roster);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeSection]);
 
 
 
@@ -1424,703 +1471,46 @@ export default function AdminDashboard() {
               </div>
             </div>
           )}
-          {/* SECTION 1: ADMIN OVERVIEW */}
+          {/* SECTION 1: ADMIN OVERVIEW (100% DYNAMIC) */}
           {activeSection === "overview" && (
-            <div className="space-y-6">
-              {/* Executive Welcome Card */}
-              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#001F44] via-[#002D62] to-[#0A3D78] p-6 text-white shadow-lg border border-white/10">
-                {/* Watermark Crest */}
-                <div className="absolute right-0 top-0 -mt-6 -mr-6 h-64 w-64 opacity-10 pointer-events-none rounded-full overflow-hidden">
-                  <img src="/fsuu_seal.jpg" alt="" className="h-full w-full object-cover" />
-                </div>
-
-                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                  <div className="space-y-2 max-w-2xl">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge className="bg-[#C5A059] text-[#001F44] font-bold text-[10px] font-mono tracking-wider px-2.5 py-0.5 shadow-xs">
-                        DEAN / LEAD INSTRUCTOR • CCJE
-                      </Badge>
-                    </div>
-                    <h1 className="text-2xl sm:text-3xl font-bold font-serif tracking-tight text-white">
-                      Welcome, {facultyProfile.name}
-                    </h1>
-                    <div className="text-xs font-mono font-bold text-[#C5A059] tracking-wide flex items-center gap-2">
-                      <span>{facultyProfile.title || "Dean / Lead Instructor"}</span>
-                      <span className="text-white/40">•</span>
-                      <span className="text-slate-300 font-normal">College of Criminal Justice Education</span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-200 leading-relaxed font-sans">
-                      The official interactive learning system of Father Saturnino Urios University College of Criminal Justice Education. Master simulated Linux command-line artifact recovery, volatile memory analysis, and statutory case investigation under <strong className="text-amber-300 font-semibold">Republic Act 10175 (Cybercrime Prevention Act)</strong> and <strong className="text-amber-300 font-semibold">Republic Act 10173 (Data Privacy Act)</strong>.
-                    </p>
-                  </div>
-
-                  {/* Fast Action Desk Shortcuts */}
-                  <div className="flex flex-wrap md:flex-col gap-2 shrink-0">
-                    <Button
-                      onClick={() => setActiveSection("students")}
-                      className="bg-[#C5A059] hover:bg-[#d4b068] text-[#001F44] font-bold text-xs h-9 px-4 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Users className="h-4 w-4" />
-                      User Management
-                    </Button>
-                    <div className="flex items-center gap-2">
-                      <Link href="/dashboard/student" className="w-full">
-                        <Button
-                          variant="outline"
-                          className="w-full bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs h-8 rounded-xl font-medium flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                        >
-                          <Eye className="h-3.5 w-3.5 text-[#C5A059]" />
-                          Student View
-                        </Button>
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 4 Executive Stat Cards Row */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <Card className="p-5 bg-white border-[#E2E8F0] shadow-sm rounded-2xl space-y-2 hover:-translate-y-0.5 hover:shadow-md transition-all relative overflow-hidden group">
-                  <div className="flex items-center justify-between text-[#555]">
-                    <span className="text-[11px] font-bold font-mono tracking-wider text-slate-500">ENROLLED STUDENTS</span>
-                    <div className="h-8 w-8 rounded-xl bg-[#002D62]/10 flex items-center justify-center text-[#002D62]">
-                      <Users className="h-4 w-4 text-[#002D62]" />
-                    </div>
-                  </div>
-                  <div className="text-3xl font-bold text-[#002D62] font-mono tracking-tight">
-                    {computedMetrics.totalStudents}
-                  </div>
-                  <div className="flex items-center justify-between text-[10.5px]">
-                    <span className="text-slate-500 font-medium">Sec Alpha & Bravo</span>
-                    <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded font-mono">100% Retained</span>
-                  </div>
-                </Card>
-
-                <Card className="p-5 bg-white border-[#E2E8F0] shadow-sm rounded-2xl space-y-2 hover:-translate-y-0.5 hover:shadow-md transition-all relative overflow-hidden group">
-                  <div className="flex items-center justify-between text-[#555]">
-                    <span className="text-[11px] font-bold font-mono tracking-wider text-slate-500">GRADING QUEUE</span>
-                    <div className="h-8 w-8 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-700">
-                      <Clock className="h-4 w-4 text-amber-600" />
-                    </div>
-                  </div>
-                  <div className="text-3xl font-bold text-[#002D62] font-mono tracking-tight">
-                    {submissionsList.filter(s => s.status === "Needs Review" || s.status === "Pending").length}
-                  </div>
-                  <div className="flex items-center justify-between text-[10.5px]">
-                    <span className="text-slate-500 font-medium">{submissionsList.filter(s => s.status === "Graded").length} Graded</span>
-                    <span className="text-amber-800 font-bold bg-amber-50 px-1.5 py-0.5 rounded font-mono">
-                      {submissionsList.filter(s => s.status === "Needs Review" || s.status === "Pending").length > 0 ? "Needs Review" : "Up-to-Date"}
-                    </span>
-                  </div>
-                </Card>
-
-                <Card className="p-5 bg-white border-[#E2E8F0] shadow-sm rounded-2xl space-y-2 hover:-translate-y-0.5 hover:shadow-md transition-all relative overflow-hidden group">
-                  <div className="flex items-center justify-between text-[#555]">
-                    <span className="text-[11px] font-bold font-mono tracking-wider text-slate-500">COHORT MEAN</span>
-                    <div className="h-8 w-8 rounded-xl bg-[#C5A059]/15 flex items-center justify-center text-[#C5A059]">
-                      <Award className="h-4 w-4 text-[#C5A059]" />
-                    </div>
-                  </div>
-                  <div className="text-3xl font-bold text-[#002D62] font-mono tracking-tight">
-                    {computedMetrics.averageGrade}%
-                  </div>
-                  <div className="flex items-center justify-between text-[10.5px]">
-                    <span className="text-slate-500 font-medium">GPA: {computedMetrics.averageGrade >= 90 ? "1.50 Superior" : "2.00 Very Good"}</span>
-                    <span className="text-[#002D62] font-bold bg-[#002D62]/10 px-1.5 py-0.5 rounded font-mono">
-                      {gradeCurveOffset > 0 ? `+${gradeCurveOffset}% Curved` : "Base 60/40"}
-                    </span>
-                  </div>
-                </Card>
-
-                <Card className="p-5 bg-white border-[#E2E8F0] shadow-sm rounded-2xl space-y-2 hover:-translate-y-0.5 hover:shadow-md transition-all relative overflow-hidden group">
-                  <div className="flex items-center justify-between text-[#555]">
-                    <span className="text-[11px] font-bold font-mono tracking-wider text-slate-500">OBE PASS RATE</span>
-                    <div className="h-8 w-8 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-700">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    </div>
-                  </div>
-                  <div className="text-3xl font-bold text-[#002D62] font-mono tracking-tight">
-                    {computedMetrics.passingRate}
-                  </div>
-                  <div className="flex items-center justify-between text-[10.5px]">
-                    <span className="text-slate-500 font-medium">CMO No. 5 Standard</span>
-                    <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded font-mono">CHED Compliant</span>
-                  </div>
-                </Card>
-              </div>
-
-              {/* Pending Submissions Triage Queue Card */}
-              {submissionsList.filter(s => s.status === "Needs Review" || s.status === "Pending").length > 0 && (
-                <Card className="bg-white border-[#E2E8F0] shadow-sm rounded-2xl overflow-hidden">
-                  <div className="p-4 bg-gradient-to-r from-amber-50 to-orange-50/40 border-b border-amber-200/80 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-2.5 w-2.5 rounded-full bg-amber-500 animate-ping" />
-                      <div>
-                        <h3 className="text-xs font-bold text-[#002D62] font-serif uppercase tracking-wider">
-                          Submissions Awaiting Evaluation
-                        </h3>
-                        <p className="text-[11px] text-slate-600">
-                          Student forensic lab turn-ins and case briefs ready for your scoring and feedback
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      onClick={() => setActiveSection("students")}
-                      className="bg-[#002D62] hover:bg-[#001F44] text-white text-xs h-7 px-3 rounded-lg font-medium cursor-pointer"
-                    >
-                      View All in Grading Desk &rarr;
-                    </Button>
-                  </div>
-                  <div className="divide-y divide-[#E2E8F0]">
-                    {submissionsList
-                      .filter(s => s.status === "Needs Review" || s.status === "Pending")
-                      .slice(0, 3)
-                      .map((sub) => (
-                        <div key={sub.id} className="p-3.5 hover:bg-[#F8FAFC] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                          <div className="flex items-start gap-3 min-w-0">
-                            <div className="h-8 w-8 rounded-lg bg-[#002D62]/10 text-[#002D62] flex items-center justify-center font-bold text-xs shrink-0 font-mono">
-                              {sub.studentName?.charAt(0) || "S"}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-[#1E293B] truncate">{sub.studentName}</span>
-                                <Badge className="bg-slate-100 text-slate-700 text-[9.5px] font-mono">{sub.section}</Badge>
-                                <Badge className="bg-amber-100 text-amber-800 text-[9.5px] font-mono">Needs Review</Badge>
-                              </div>
-                              <div className="text-[11px] text-slate-600 truncate mt-0.5">
-                                <span className="font-semibold text-[#002D62]">{sub.unit}:</span> {sub.task}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2.5 shrink-0">
-                            <span className="text-[10px] text-slate-500 font-mono">{sub.submissionTime}</span>
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                setEvaluatingSubmission(sub);
-                                setGradeInput(90);
-                                setFacultyFeedback(sub.complianceNote || "Good application of forensic standards.");
-                              }}
-                              className="bg-[#C5A059] hover:bg-[#d4b068] text-[#001F44] font-bold text-xs h-7 px-3 rounded-lg shadow-2xs cursor-pointer"
-                            >
-                              Evaluate & Grade
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                </Card>
-              )}
-
-              {/* Section Comparison & Outcomes Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Cohort Performance by Section */}
-                <Card className="bg-white border-[#E2E8F0] shadow-sm rounded-2xl overflow-hidden flex flex-col">
-                  <CardHeader className="p-5 border-b border-[#F0F0F0] bg-[#F8F9FA]">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <CardTitle className="text-sm font-bold text-[#002D62] font-serif">
-                          Cohort Performance by Section
-                        </CardTitle>
-                        <CardDescription className="text-[11px] text-[#666]">
-                          Academic standing across enrolled Criminology classes
-                        </CardDescription>
-                      </div>
-                      <Badge className="bg-[#002D62] text-white text-[10px] font-mono">2 Active Sections</Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-5 space-y-4 flex-1">
-                    {Object.keys(sectionsStats).length === 0 ? (
-                      <div className="text-xs text-[#666]">No students to compute sections.</div>
-                    ) : (
-                      Object.keys(sectionsStats).map((secName) => {
-                        const sec = sectionsStats[secName];
-                        const secAvg = sec.totalStudents > 0 ? (sec.totalGradeSum / sec.totalStudents) : 0;
-                        return (
-                          <div key={secName} className="p-4 rounded-xl bg-white border border-[#EAEAEA] shadow-2xs space-y-2 hover:border-[#002D62]/40 transition-colors">
-                            <div className="flex items-center justify-between">
-                              <span className="text-sm font-bold text-[#002D62] font-serif">{secName}</span>
-                              <span className="text-sm font-bold font-mono text-[#002D62]">
-                                {secAvg.toFixed(1)}% Average
-                              </span>
-                            </div>
-                            <Progress
-                              value={secAvg}
-                              className="h-2 bg-[#E2E8F0] [&>div]:bg-[#002D62]"
-                            />
-                            <div className="flex items-center justify-between text-[11px] text-[#666] font-mono font-medium">
-                              <span>{sec.totalStudents} Enrolled Students</span>
-                              <span className="text-[#002D62] font-bold">GPA Equiv: {secAvg >= 90 ? "1.50 Superior" : secAvg >= 85 ? "2.00 Very Good" : secAvg >= 80 ? "2.50 Good" : secAvg >= 75 ? "3.00 Passing" : "5.00 Failing"}</span>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </CardContent>
-                </Card>
-
-                {/* Program Outcome Mastery Summary */}
-                <Card className="bg-white border-[#E2E8F0] shadow-sm rounded-2xl overflow-hidden flex flex-col">
-                  <CardHeader className="p-5 border-b border-[#F0F0F0] bg-[#F8F9FA]">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <CardTitle className="text-sm font-bold text-[#002D62] font-serif">
-                          Program Outcome (PO) Compliance
-                        </CardTitle>
-                        <CardDescription className="text-[11px] text-[#666]">
-                          CHED CMO No. 5 s. 2018 BS Criminology Competency Matrix
-                        </CardDescription>
-                      </div>
-                      <Badge className={`text-[10px] font-mono ${cohortMetrics.totalStudents > 0 ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
-                        {cohortMetrics.totalStudents > 0 ? `${cohortMetrics.totalStudents} Active Students` : "Awaiting Data"}
-                      </Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-5 space-y-3 flex-1">
-                    {COURSE_INFO.programOutcomes.map((po) => {
-                      const dynamicMastery = cohortMetrics.totalStudents > 0 && Number(cohortMetrics.averageGrade) > 0
-                        ? `${cohortMetrics.averageGrade}%`
-                        : "Awaiting Grades";
-                      return (
-                        <div key={po.id} className="flex items-center justify-between p-3 rounded-xl bg-white border border-[#EAEAEA] shadow-2xs text-xs group hover:border-[#002D62]/30 transition-all">
-                          <div className="flex items-center gap-3">
-                            <Badge className="bg-[#002D62] text-white font-mono text-[10px] px-2 py-0.5">{po.id}</Badge>
-                            <span className="font-semibold text-[#1E293B] text-xs">{po.title}</span>
-                          </div>
-                          <span className="font-bold text-[#C5A059] font-mono text-xs bg-[#C5A059]/10 px-2.5 py-1 rounded-md">{dynamicMastery}</span>
-                        </div>
-                      );
-                    })}
-                  </CardContent>
-                </Card>
-              </div>
-
-              {/* Statutory & Forensic Standards Strip */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-                <div className="p-3.5 rounded-xl bg-white border border-[#E2E8F0] shadow-2xs flex items-center gap-3">
-                  <div className="h-9 w-9 rounded-lg bg-[#002D62]/10 flex items-center justify-center text-[#002D62] shrink-0 font-serif font-bold text-xs">
-                    §
-                  </div>
-                  <div>
-                    <div className="font-bold text-xs text-[#002D62] font-serif">Republic Act 10175</div>
-                    <div className="text-[10.5px] text-slate-500">Cybercrime Prevention Act of 2012 Offenses</div>
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-white border border-[#E2E8F0] shadow-2xs flex items-center gap-3">
-                  <div className="h-9 w-9 rounded-lg bg-[#C5A059]/15 flex items-center justify-center text-[#C5A059] shrink-0 font-serif font-bold text-xs">
-                    ⚖
-                  </div>
-                  <div>
-                    <div className="font-bold text-xs text-[#002D62] font-serif">A.M. No. 17-11-03-SC</div>
-                    <div className="text-[10.5px] text-slate-500">Supreme Court Rule on Cybercrime Warrants</div>
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-white border border-[#E2E8F0] shadow-2xs flex items-center gap-3">
-                  <div className="h-9 w-9 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-600 shrink-0 font-serif font-bold text-xs">
-                    ✓
-                  </div>
-                  <div>
-                    <div className="font-bold text-xs text-[#002D62] font-serif">ISO/IEC 27037:2012</div>
-                    <div className="text-[10.5px] text-slate-500">Digital Evidence Handling & Chain of Custody</div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <AdminOverviewDashboard
+              facultyProfile={facultyProfile}
+              cohortRoster={cohortRoster}
+              submissionsList={submissionsList}
+              gradeCurveOffset={gradeCurveOffset}
+              isLoadingRoster={isLoadingRoster}
+              onNavigate={(sectionId) => setActiveSection(sectionId)}
+              onEvaluateSubmission={(sub) => {
+                setEvaluatingSubmission(sub);
+                setGradeInput(90);
+                setFacultyFeedback(sub.complianceNote || "Good application of forensic standards.");
+              }}
+              onRefreshAll={async () => {
+                const [roster] = await Promise.all([
+                  getCohortRoster(),
+                  loadSubmissions(false)
+                ]);
+                setCohortRoster(roster);
+              }}
+            />
           )}
 
-          {/* SECTION 2: STUDENT SUBMISSIONS & GRADING DESK */}
+          {/* SECTION 2: USER MANAGEMENT & LIVE GRADING HUB */}
           {activeSection === "students" && (
-            <div className="space-y-4">
-              {liveSubmissionNotice && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-xs flex items-center justify-between animate-in fade-in slide-in-from-top-2">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-ping" />
-                    <span className="font-semibold">{liveSubmissionNotice}</span>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setLiveSubmissionNotice(null)}
-                    className="h-6 px-2 text-[11px] text-emerald-700 hover:bg-emerald-100"
-                  >
-                    Dismiss
-                  </Button>
-                </div>
-              )}
-
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#EAEAEA] pb-3">
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <h2 className="text-lg font-bold text-[#002D62] font-serif flex items-center gap-2">
-                        <Users className="h-5 w-5 text-[#C5A059]" />
-                        User Management
-                      </h2>
-                    </div>
-                    <p className="text-xs text-[#666] mt-0.5">
-                      Manage enrolled users and view their progress across your dynamic lessons.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 px-3 text-xs border-[#E5E5E5] text-[#002D62] font-semibold hover:bg-[#F8F9FA] flex items-center gap-1.5"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Export CSV</span>
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => setIsAddStudentOpen(true)}
-                      className="h-8 px-3 text-xs bg-[#002D62] hover:bg-[#001F44] text-white rounded-lg font-semibold flex items-center gap-1.5"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Add User</span>
-                    </Button>
-                    {selectedUserIds.length > 0 && (
-                      <Button
-                        size="sm"
-                        onClick={handleBulkDelete}
-                        className="h-8 px-3 text-xs bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold flex items-center gap-1.5"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Delete Selected ({selectedUserIds.length})</span>
-                      </Button>
-                    )}
-
-                    <select
-                      value={selectedSectionFilter}
-                      onChange={(e) => setSelectedSectionFilter(e.target.value)}
-                      className="h-8 px-2.5 rounded-lg border border-[#E5E5E5] bg-white text-xs text-[#002D62] font-medium focus:outline-none"
-                    >
-                      <option value="All">All Sections</option>
-                      <option value="Section Alpha">Section Alpha</option>
-                      <option value="Section Bravo">Section Bravo</option>
-                    </select>
-
-                    <div className="relative w-44 sm:w-56">
-                      <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#777]" />
-                      <input
-                        type="text"
-                        value={submissionSearch}
-                        onChange={(e) => setSubmissionSearch(e.target.value)}
-                        placeholder="Search user name or ID..."
-                        className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-white border border-[#E5E5E5] text-xs text-[#1E293B] placeholder:text-[#888] focus:outline-none focus:border-[#002D62]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <Card className="bg-white border-[#E5E5E5] shadow-sm rounded-xl overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-[#EAEAEA] bg-[#F8F9FA] text-[10px] text-[#002D62] font-bold uppercase tracking-wider">
-                          <th className="py-3 px-4 w-10 text-center">
-                            <input 
-                              type="checkbox" 
-                              className="rounded border-slate-300"
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setSelectedUserIds(cohortRoster.map(s => s.id));
-                                } else {
-                                  setSelectedUserIds([]);
-                                }
-                              }}
-                              checked={selectedUserIds.length === cohortRoster.length && cohortRoster.length > 0}
-                            />
-                          </th>
-                          <th className="py-3 px-4">Status</th>
-                          <th className="py-3 px-4">UUID</th>
-                          <th className="py-3 px-4">Full Name</th>
-                          <th className="py-3 px-4">Email Address</th>
-                          <th className="py-3 px-4">Role</th>
-                          <th className="py-3 px-4">Program</th>
-                          <th className="py-3 px-4">Year</th>
-                          <th className="py-3 px-4">Section</th>
-                          <th className="py-3 px-4 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="text-[12px] text-[#333]">
-                        {cohortRoster
-                          .filter((s) => {
-                            const safeSearch = (submissionSearch || "").toLowerCase();
-                            const safeName = (s.name || "").toLowerCase();
-                            const safeId = (s.id || "").toLowerCase();
-                            const matchesSearch = safeName.includes(safeSearch) || safeId.includes(safeSearch);
-                            const matchesSection = selectedSectionFilter === "All" || s.section === selectedSectionFilter;
-                            return matchesSearch && matchesSection;
-                          })
-                          .map((student, idx) => {
-                            const studentEmail = student.email || "No email on record";
-                            return (
-                              <tr key={student.id} className="border-b border-[#F0F0F0] hover:bg-[#F8F9FA] transition-colors">
-                                <td className="py-3 px-4 text-center">
-                                  <input 
-                                    type="checkbox" 
-                                    className="rounded border-slate-300"
-                                    checked={selectedUserIds.includes(student.id)}
-                                    onChange={(e) => {
-                                      if (e.target.checked) {
-                                        setSelectedUserIds(prev => [...prev, student.id]);
-                                      } else {
-                                        setSelectedUserIds(prev => prev.filter(id => id !== student.id));
-                                      }
-                                    }}
-                                  />
-                                </td>
-                                <td className="py-3 px-4">
-                                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold tracking-wide">Active</span>
-                                </td>
-                                <td className="py-3 px-4 font-mono text-[10px] text-slate-400" title={student.uuid || student.id}>
-                                  {(student.uuid || student.id)?.substring(0, 8)}...
-                                </td>
-                                <td className="py-3 px-4 font-serif font-bold text-[#1E293B]">
-                                  <div className="flex items-center gap-2">
-                                    <div className="h-6 w-6 rounded-full bg-[#E2E8F0] flex items-center justify-center text-[10px] font-bold text-[#002D62]">
-                                      {student.name.charAt(0)}
-                                    </div>
-                                    <span className="whitespace-nowrap">{student.name}</span>
-                                  </div>
-                                </td>
-                                <td className="py-3 px-4 text-[11px] font-medium text-[#002D62]">{studentEmail}</td>
-                                <td className="py-3 px-4 text-[11px] font-medium text-slate-600">Student</td>
-                                <td className="py-3 px-4 text-[11px] text-slate-600 whitespace-nowrap">{student.program || "BS Criminology"}</td>
-                                <td className="py-3 px-4 font-mono text-[11px] text-slate-600 whitespace-nowrap">{student.yearLevel || "4th Year"}</td>
-                                <td className="py-3 px-4 font-mono text-[11px] text-[#666] whitespace-nowrap">{student.section}</td>
-                                <td className="py-3 px-4 text-right">
-                                  <div className="flex items-center justify-end gap-1">
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() => setViewingStudent(student)}
-                                      className="h-7 w-7 text-slate-500 hover:text-[#002D62] hover:bg-slate-100"
-                                      title="Edit User"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() => handleResetPassword(studentEmail)}
-                                      className="h-7 w-7 text-slate-500 hover:text-amber-600 hover:bg-amber-50"
-                                      title="Send Password Reset"
-                                    >
-                                      <Key className="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() => handleDeleteStudent(student.id)}
-                                      className="h-7 w-7 text-slate-500 hover:text-red-600 hover:bg-red-50"
-                                      title="Delete User"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="border-t border-[#EAEAEA] bg-[#F8F9FA] px-4 py-3 flex items-center justify-between">
-                    <div className="text-[11px] text-[#666] font-medium">
-                      Showing 1 to {cohortRoster.length} of {cohortRoster.length} entries
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Button variant="outline" size="sm" disabled className="h-7 px-2 text-[11px] border-[#EAEAEA]">Previous</Button>
-                      <Button variant="outline" size="sm" className="h-7 w-7 text-[11px] border-[#002D62] bg-[#002D62] text-white">1</Button>
-                      <Button variant="outline" size="sm" disabled className="h-7 px-2 text-[11px] border-[#EAEAEA]">Next</Button>
-                    </div>
-                  </div>
-                </Card>
-              </div>
-
-              {/* Add User Modal */}
-              {isAddStudentOpen && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-                  <Card className="w-full max-w-md bg-white border-none shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-                    <CardHeader className="bg-[#F8F9FA] border-b border-[#EAEAEA] p-4 flex flex-row items-center justify-between">
-                      <div className="text-sm font-bold text-[#002D62] font-serif">Enlist New User</div>
-                      <Button variant="ghost" size="icon" onClick={() => setIsAddStudentOpen(false)} className="h-6 w-6 text-slate-500 rounded-full hover:bg-slate-200">
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
-                    </CardHeader>
-                    <CardContent className="p-5">
-                      <form onSubmit={handleAddStudent} className="space-y-4">
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-[#1E293B]">Full Name</label>
-                          <input
-                            required
-                            type="text"
-                            placeholder="Juan Dela Cruz"
-                            className="w-full p-2 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]"
-                            value={newStudentData.name}
-                            onChange={(e) => setNewStudentData({ ...newStudentData, name: e.target.value })}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-[#1E293B]">Student ID Number</label>
-                          <input
-                            required
-                            type="text"
-                            placeholder="2210000**** (e.g. 22100001903)"
-                            className="w-full p-2 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]"
-                            value={newStudentData.studentId}
-                            onChange={(e) => setNewStudentData({ ...newStudentData, studentId: e.target.value })}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-[#1E293B]">Cohort Section</label>
-                          <select
-                            className="w-full p-2 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]"
-                            value={newStudentData.section}
-                            onChange={(e) => setNewStudentData({ ...newStudentData, section: e.target.value })}
-                          >
-                            <option value="Section Alpha">Section Alpha</option>
-                            <option value="Section Bravo">Section Bravo</option>
-                          </select>
-                        </div>
-                        
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-[#1E293B]">Email Address</label>
-                            <input
-                              type="email"
-                              placeholder="juan@urios.edu.ph"
-                              className="w-full p-2 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]"
-                              value={newStudentData.email}
-                              onChange={(e) => setNewStudentData({ ...newStudentData, email: e.target.value })}
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-[#1E293B]">Password</label>
-                            <input
-                              type="password"
-                              placeholder="Set initial password"
-                              className="w-full p-2 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]"
-                              value={newStudentData.password}
-                              onChange={(e) => setNewStudentData({ ...newStudentData, password: e.target.value })}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-3">
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-[#1E293B]">Role</label>
-                            <select
-                              className="w-full p-2 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]"
-                              value={newStudentData.role}
-                              onChange={(e) => setNewStudentData({ ...newStudentData, role: e.target.value })}
-                            >
-                              <option value="student">Student</option>
-                              <option value="instructor">Instructor</option>
-                            </select>
-                          </div>
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-[#1E293B]">Program</label>
-                            <input
-                              type="text"
-                              className="w-full p-2 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]"
-                              value={newStudentData.program}
-                              onChange={(e) => setNewStudentData({ ...newStudentData, program: e.target.value })}
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-[#1E293B]">Year Level</label>
-                            <input
-                              type="text"
-                              className="w-full p-2 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]"
-                              value={newStudentData.yearLevel}
-                              onChange={(e) => setNewStudentData({ ...newStudentData, yearLevel: e.target.value })}
-                            />
-                          </div>
-                        </div>
-                        <div className="pt-2">
-                          <Button type="submit" className="w-full bg-[#002D62] hover:bg-[#001F44] text-white text-xs h-9 rounded-lg font-bold">
-                            Enlist User
-                          </Button>
-                        </div>
-                      </form>
-                    </CardContent>
-                  </Card>
-                </div>
-              )}
-
-              {/* View Progress Modal */}
-              {viewingStudent && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-                  <Card className="w-full max-w-lg bg-white border-none shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-                    <div className="bg-[#002D62] text-white p-5 flex flex-row items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-full bg-white/20 flex items-center justify-center text-lg font-bold">
-                          {viewingStudent.name.charAt(0)}
-                        </div>
-                        <div>
-                          <div className="text-base font-bold font-serif">{viewingStudent.name}</div>
-                          <div className="text-xs text-white/70 font-mono">
-                            {viewingStudent.studentId} • {viewingStudent.section}
-                          </div>
-                        </div>
-                      </div>
-                      <Button variant="ghost" size="icon" onClick={() => setViewingStudent(null)} className="h-8 w-8 text-white/70 rounded-full hover:bg-white/20 hover:text-white">
-                        <X className="h-4 w-4" />
-                      </Button>
-                    </div>
-                    <CardContent className="p-6 space-y-6">
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="p-3 bg-[#F8F9FA] border border-[#EAEAEA] rounded-xl flex flex-col items-center justify-center gap-1 text-center">
-                          <div className="text-[10px] text-[#666] font-semibold tracking-wider font-mono">CLASS STANDING</div>
-                          <div className="text-2xl font-bold text-[#002D62] font-mono">{Math.min(100, (viewingStudent.sum * 0.6) + (viewingStudent.cw * 0.4) + gradeCurveOffset).toFixed(1)}%</div>
-                        </div>
-                        <div className="p-3 bg-[#F8F9FA] border border-[#EAEAEA] rounded-xl flex flex-col items-center justify-center gap-1 text-center">
-                          <div className="text-[10px] text-[#666] font-semibold tracking-wider font-mono">PROGRAM OUTCOMES</div>
-                          <div className="text-2xl font-bold text-emerald-600 font-mono">Met</div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-3">
-                        <div className="text-xs font-bold text-[#1E293B] font-serif border-b border-[#EAEAEA] pb-1">Academic Breakdown</div>
-                        
-                        <div className="space-y-2">
-                          <div className="flex justify-between items-center text-xs">
-                            <span className="text-[#555]">Summative Assessments (Exams)</span>
-                            <span className="font-bold text-[#002D62]">{viewingStudent.sum.toFixed(1)}%</span>
-                          </div>
-                          <Progress value={viewingStudent.sum} className="h-1.5 bg-[#E2E8F0] [&>div]:bg-[#C5A059]" />
-                        </div>
-                        
-                        <div className="space-y-2 pt-2">
-                          <div className="flex justify-between items-center text-xs">
-                            <span className="text-[#555]">Formative Assessments (Classwork)</span>
-                            <span className="font-bold text-[#002D62]">{viewingStudent.cw.toFixed(1)}%</span>
-                          </div>
-                          <Progress value={viewingStudent.cw} className="h-1.5 bg-[#E2E8F0] [&>div]:bg-[#C5A059]" />
-                        </div>
-                      </div>
-
-                      <div className="pt-2 flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
-                        <Button
-                          variant="outline"
-                          className="h-8 text-xs text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300 gap-1.5"
-                          onClick={() => handleDeleteStudent(viewingStudent.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" /> Remove User
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-              )}
-            </div>
+            <FacultyUserGradingHub
+              cohortRoster={cohortRoster}
+              isLoadingRoster={isLoadingRoster}
+              gradeCurveOffset={gradeCurveOffset}
+              facultyName={facultyProfile.name || "Faculty Instructor"}
+              liveSubmissionNotice={liveSubmissionNotice}
+              onDismissNotice={() => setLiveSubmissionNotice(null)}
+              onRefreshRoster={async () => {
+                const roster = await getCohortRoster();
+                setCohortRoster(roster);
+              }}
+              onResetPassword={handleResetPassword}
+              onOpenAssessmentsTab={() => setActiveSection("lesson-assessments")}
+            />
           )}
 
 
@@ -3835,95 +3225,20 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* SECTION 6: PROFILE SETTINGS */}
+          {/* SECTION 6: PROFILE SETTINGS (100% DYNAMIC) */}
           {activeSection === "profile-settings" && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#EAEAEA] pb-3">
-                <div>
-                  <h2 className="text-lg font-bold text-[#002D62] font-serif flex items-center gap-2">
-                    <Settings className="h-5 w-5 text-[#C5A059]" />
-                    Profile & Application Settings
-                  </h2>
-                  <p className="text-xs text-[#666] mt-1">
-                    Manage your administrator profile, security credentials, and platform preferences.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Profile Information */}
-                <Card className="lg:col-span-2 p-6 bg-white border-[#E5E5E5] shadow-sm rounded-xl space-y-6">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#002D62] font-serif mb-4">Personal Information</h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="text-[11px] font-bold text-[#1E293B]">First Name</label>
-                        <input type="text" defaultValue="Admin" className="w-full p-2.5 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62] bg-[#F8F9FA]" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[11px] font-bold text-[#1E293B]">Last Name</label>
-                        <input type="text" defaultValue="User" className="w-full p-2.5 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62] bg-[#F8F9FA]" />
-                      </div>
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <label className="text-[11px] font-bold text-[#1E293B]">Email Address</label>
-                        <input type="email" defaultValue="admin@urios.edu.ph" className="w-full p-2.5 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62] bg-[#F8F9FA]" />
-                      </div>
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <label className="text-[11px] font-bold text-[#1E293B]">Bio / Designation</label>
-                        <textarea rows={3} defaultValue="Lead Instructor for Cyber Security and Forensics." className="w-full p-2.5 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62] bg-[#F8F9FA]" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-4 border-t border-[#EAEAEA]">
-                    <Button className="bg-[#002D62] hover:bg-[#001F44] text-white text-xs font-semibold px-6 py-2 h-auto rounded-lg">
-                      Save Changes
-                    </Button>
-                  </div>
-                </Card>
-
-                {/* Account Security & Preferences */}
-                <div className="space-y-6">
-                  <Card className="p-6 bg-white border-[#E5E5E5] shadow-sm rounded-xl space-y-4">
-                    <h3 className="text-sm font-bold text-[#002D62] font-serif">Account Security</h3>
-                    
-                    <div className="space-y-3">
-                      <div className="space-y-1.5">
-                        <label className="text-[11px] font-bold text-[#1E293B]">Current Password</label>
-                        <input type="password" placeholder="••••••••" className="w-full p-2.5 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[11px] font-bold text-[#1E293B]">New Password</label>
-                        <input type="password" placeholder="••••••••" className="w-full p-2.5 text-xs border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#002D62]" />
-                      </div>
-                    </div>
-
-                    <Button variant="outline" className="w-full text-xs font-semibold border-[#002D62] text-[#002D62] hover:bg-[#002D62] hover:text-white rounded-lg">
-                      Update Password
-                    </Button>
-                  </Card>
-
-                  <Card className="p-6 bg-white border-[#E5E5E5] shadow-sm rounded-xl space-y-4">
-                    <h3 className="text-sm font-bold text-[#002D62] font-serif">Platform Preferences</h3>
-                    
-                    <div className="space-y-3 text-[11px] font-medium text-[#333]">
-                      <label className="flex items-center justify-between cursor-pointer">
-                        <span>Email Notifications</span>
-                        <input type="checkbox" defaultChecked className="rounded border-slate-300 text-[#002D62] focus:ring-[#002D62]" />
-                      </label>
-                      <label className="flex items-center justify-between cursor-pointer">
-                        <span>SMS Alerts</span>
-                        <input type="checkbox" className="rounded border-slate-300 text-[#002D62] focus:ring-[#002D62]" />
-                      </label>
-                      <label className="flex items-center justify-between cursor-pointer">
-                        <span>Dark Mode Preview</span>
-                        <input type="checkbox" className="rounded border-slate-300 text-[#002D62] focus:ring-[#002D62]" />
-                      </label>
-                    </div>
-                  </Card>
-                </div>
-              </div>
-            </div>
+            <AdminProfileSettings
+              facultyProfile={facultyProfile}
+              onProfileUpdated={(updated) =>
+                setFacultyProfile((prev) => ({
+                  ...prev,
+                  ...updated
+                }))
+              }
+              sidebarCollapsed={sidebarCollapsed}
+              onToggleSidebarCollapsed={(collapsed) => setSidebarCollapsed(Boolean(collapsed))}
+              onLogout={handleLogout}
+            />
           )}
         </div>
       </div>

@@ -63,6 +63,7 @@ import {
   fetchForensicCases,
   subscribeToForensicCases
 } from "@/lib/forensicCasesService";
+import ChapterOneSimulationsHub from "@/components/ChapterOneSimulationsHub";
 
 // Exported for backward-compatibility with other modules
 export const FORENSIC_CASES = DEFAULT_FORENSIC_CASES;
@@ -858,7 +859,9 @@ export function KaliTerminalWindow({
 export default function ForensicTerminalSandbox({
   onAwardXP,
   onAwardBadge,
-  defaultTab = "cadet"
+  defaultTab = "simulations",
+  userId = "guest-student",
+  studentName = "Criminology Student"
 }) {
   const [sandboxMode, setSandboxMode] = useState(defaultTab);
   // Terminal and Content Position: "right" (Split: Content Left, CLI Right) | "left" (Split: CLI Left, Content Right) | "stacked" (Vertical)
@@ -1655,7 +1658,20 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
         </div>
 
         {/* Clean Center Navigation Tabs */}
-        <div className="flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200 gap-1">
+        <div className="flex flex-wrap items-center p-1 rounded-xl bg-slate-100 border border-slate-200 gap-1">
+          <button
+            id="forensic-tab-simulations"
+            type="button"
+            onClick={() => setSandboxMode("simulations")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+              sandboxMode === "simulations"
+                ? "bg-[#002D62] text-white font-bold shadow-xs"
+                : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+            }`}
+          >
+            <Sparkles className={`h-3.5 w-3.5 ${sandboxMode === "simulations" ? "text-[#DFCA95]" : "text-[#002D62]"}`} />
+            <span>Simulations</span>
+          </button>
           <button
             id="forensic-tab-cadet"
             onClick={() => setSandboxMode("cadet")}
@@ -1696,28 +1712,30 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
 
         {/* Right Screen Controls */}
         <div className="flex items-center gap-2.5 shrink-0">
-          {/* Screen Layout Switcher */}
-          <div className="hidden xl:flex items-center gap-1 px-1.5 py-1 rounded-lg border bg-slate-100 border-slate-200 text-xs font-mono text-slate-600">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-0.5">LAYOUT:</span>
-            {[
-              { id: "right", label: "Right", tip: "Instructions left, terminal right" },
-              { id: "left", label: "Left", tip: "Terminal left, instructions right" },
-              { id: "stacked", label: "Stacked", tip: "Instructions on top, terminal below" }
-            ].map((l) => (
-              <button
-                key={l.id}
-                onClick={() => handleSetCliPosition(l.id)}
-                title={l.tip}
-                className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-                  cliPosition === l.id
-                    ? "bg-white text-[#002D62] shadow-2xs font-bold"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                {l.label}
-              </button>
-            ))}
-          </div>
+          {/* Screen Layout Switcher (shown for terminal modes) */}
+          {sandboxMode !== "simulations" && (
+            <div className="hidden xl:flex items-center gap-1 px-1.5 py-1 rounded-lg border bg-slate-100 border-slate-200 text-xs font-mono text-slate-600">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-0.5">LAYOUT:</span>
+              {[
+                { id: "right", label: "Right", tip: "Instructions left, terminal right" },
+                { id: "left", label: "Left", tip: "Terminal left, instructions right" },
+                { id: "stacked", label: "Stacked", tip: "Instructions on top, terminal below" }
+              ].map((l) => (
+                <button
+                  key={l.id}
+                  onClick={() => handleSetCliPosition(l.id)}
+                  title={l.tip}
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
+                    cliPosition === l.id
+                      ? "bg-white text-[#002D62] shadow-2xs font-bold"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-mono text-slate-600">
             <span className="text-slate-400 text-[11px]">Session:</span>
@@ -1735,6 +1753,20 @@ FLAG UNLOCKED: FLAG{GPS_8.9842N_125.3401E_SHOREA_CONTORTA}`
           </Button>
         </div>
       </div>
+
+      {/* =========================================================================
+          VIEW -1: CHAPTER 1 INTERACTIVE SIMULATIONS (NON-TECH HYBRID MODE)
+         ========================================================================= */}
+      {sandboxMode === "simulations" && (
+        <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-2xl overflow-hidden">
+          <ChapterOneSimulationsHub
+            userId={userId}
+            studentName={studentName}
+            onAwardXP={onAwardXP}
+            onAwardBadge={onAwardBadge}
+          />
+        </div>
+      )}
 
       {/* =========================================================================
           VIEW 0: GAMIFIED LINUX CADET ACADEMY (INTERACTIVE TUTORIAL)
